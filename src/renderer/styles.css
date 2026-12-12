@@ -1,3 +1,4 @@
+@import 'highlight.js/styles/github-dark.css';
 * { box-sizing: border-box; margin: 0; }
 :root{
   --bg:#262624; --panel:#1f1e1d; --panel2:#30302e; --line:#3a3937;
@@ -164,3 +165,10 @@ button:active{transform:scale(.97)}
 .attach-chip button{padding:2px 5px;border:none;background:none;color:var(--muted)}
 .term-input{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--text);outline:none;font-family:ui-monospace,Consolas,monospace}
 .panel-pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.6;font-family:ui-monospace,Consolas,monospace;color:var(--text)}
+.msg{font-size:var(--chat-font,15px)}
+.msg-actions{display:flex;gap:4px;margin-top:6px}
+.msg-actions button{background:none;border:none;color:var(--muted);padding:5px;border-radius:7px}
+.msg-actions button:hover{background:var(--panel2);color:var(--text)}
+.ctx-bar{height:5px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:0 6px}
+.ctx-bar span{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s ease}
+.hljs{background:transparent!important}

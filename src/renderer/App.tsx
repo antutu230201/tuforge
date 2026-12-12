@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { marked } from 'marked'
-import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Terminal, GitBranch, Mic, Paperclip, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
+import hljs from 'highlight.js/lib/common'
+marked.use({ renderer: { code({text, lang}: {text:string; lang?:string}) { const l = lang && hljs.getLanguage(lang) ? lang : 'plaintext'; return `<pre><code class="hljs language-${l}">${hljs.highlight(text,{language:l}).value}</code></pre>` } } })
+import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Terminal, GitBranch, Mic, Paperclip, Copy, RotateCcw, Download, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
 
 interface Settings {
   permissionMode?: string
@@ -106,6 +108,8 @@ export default function App(): React.JSX.Element {
   const [panelOut, setPanelOut] = useState('')
   const [termCmd, setTermCmd] = useState('')
   const [image, setImage] = useState<string | null>(null)
+  const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem('tuforge-font') ?? 15))
+  useEffect(()=>{document.documentElement.style.setProperty('--chat-font', fontSize+'px');localStorage.setItem('tuforge-font',String(fontSize))},[fontSize])
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -243,6 +247,8 @@ export default function App(): React.JSX.Element {
           ))}
           <div className="meta"><FolderOpen size={13}/> {settings.workspace || '未选择工作区'}</div>
           <div className="meta"><Cpu size={13}/> {settings.model}</div>
+          <div className="meta">上下文约 {Math.min(100,Math.round(items.reduce((a,x)=>a+x.text.length,0)/2/600))}%</div>
+          <div className="ctx-bar"><span style={{width:Math.min(100,Math.round(items.reduce((a,x)=>a+x.text.length,0)/2/600))+'%'}} /></div>
         </div>
         <div className="sidebar-foot">
           <button className="foot-btn" onClick={() => setShowSettings(!showSettings)}><Settings size={16}/> 设置</button>
@@ -256,6 +262,10 @@ export default function App(): React.JSX.Element {
             <button className="chip-btn" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>
               {settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}
             </button>
+            <button className="chip-btn" title="导出对话" onClick={()=>{
+              const md = items.map((x)=>`## ${x.kind}\n\n${x.text}`).join('\n\n')
+              const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='tuforge-chat.md';a.click()
+            }}><Download size={14}/></button>
             <button className="chip-btn" title="终端" onClick={()=>setPanel(panel==='terminal'?null:'terminal')}><Terminal size={14}/></button>
             <button className="chip-btn" title="Git 改动" onClick={async ()=>{setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
             <button className="chip-btn" title="文件树" onClick={async ()=>setFiles(files?null:await window.tuforge.listFiles())}><FolderTree size={14}/></button>
@@ -293,6 +303,9 @@ export default function App(): React.JSX.Element {
               else alert('没找到 cc-switch / Claude Code / Codex 配置')
             }}>从 cc-switch 导入</button>
 
+            <label>对话字号 {fontSize}px
+              <input type="range" min={13} max={19} value={fontSize} onChange={(e)=>setFontSize(Number(e.target.value))} />
+            </label>
             <label>外观主题
               <span className="theme-grid">
                 {THEMES.map((t) => (
@@ -322,7 +335,11 @@ export default function App(): React.JSX.Element {
             </div>
           )}
           {items.map((item, i) => (
-            <div key={i} className={`msg ${item.kind}`}>{item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
+            <div key={i} className={`msg ${item.kind}`}>{item.kind==='assistant' && !item.text.endsWith('▍') ? <span className="msg-actions">
+              <button title="复制" onClick={()=>navigator.clipboard.writeText(item.text)}><Copy size={13}/></button>
+              <button title="重新回答" onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}><RotateCcw size={13}/></button>
+            </span> : null}
+            {item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
           ))}
           {busy && <div className="msg tool">思考中…</div>}
           <div ref={bottomRef} />
@@ -367,12 +384,20 @@ export default function App(): React.JSX.Element {
             {files.length===0 ? <div className="meta">未选择工作区或目录为空</div> : files.map((f)=>(<div key={f} className="file-item" onClick={()=>setInput((v)=>v+' @'+f)}>{f}</div>))}
           </div>
         )}
-        <div className="composer-wrap"><div className="composer">
+        <div className="composer-wrap"><div className="composer"
+          onDragOver={(e)=>e.preventDefault()}
+          onDrop={(e)=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('image/')){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}else setInput((v)=>v+' @'+f.name)}}>
           <input
             value={input}
-            placeholder="描述你想让 agent 做的事…"
+            placeholder="描述任务…（/clear 清空 /plan 列计划 /test 跑测试）"
             onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && send()}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter') return
+              if (input === '/clear') { setInput(''); window.tuforge.resetChat(activeId); setSessions((prev)=>prev.map((x)=>x.id===activeId?{...x,items:[]}:x)); return }
+              if (input === '/plan') { setInput('先用 update_plan 列出计划，再逐步执行：'); return }
+              if (input === '/test') { setInput('运行项目测试并修复失败的用例'); return }
+              send()
+            }}
           />
           <label className="icon-btn" title="添加图片附件">
             <Paperclip size={17}/>
