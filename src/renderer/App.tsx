@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Plus, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar } from 'lucide-react'
 
 interface Settings {
   preset: string
@@ -69,6 +70,8 @@ export default function App(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [approval, setApproval] = useState<Approval | null>(null)
   const [nightQueue, setNightQueue] = useState(false)
+  const [theme, setTheme] = useState<'dark'|'light'>(() => (localStorage.getItem('tuforge-theme') as 'dark'|'light') || 'dark')
+  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('tuforge-theme', theme) }, [theme])
   const [queued, setQueued] = useState<string | null>(null)
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -165,7 +168,7 @@ export default function App(): React.JSX.Element {
             setActiveId(id)
           }}
         >
-          + 新会话
+          <Plus size={16}/> 新会话
         </button>
         <div className="session-list">
           {sessions.map((x) => (
@@ -192,16 +195,23 @@ export default function App(): React.JSX.Element {
                   })
                 }}
               >
-                ✕
+                <X size={14}/>
               </button>
             </div>
           ))}
-          <div className="meta">工作区：{settings.workspace || '未选择'}</div>
-          <div className="meta">模型：{settings.model}</div>
+          <div className="meta"><FolderOpen size={13}/> {settings.workspace || '未选择工作区'}</div>
+          <div className="meta"><Cpu size={13}/> {settings.model}</div>
         </div>
-        <button className="new-chat" onClick={() => setShowSettings(!showSettings)}>⚙ 设置</button>
+        <div className="sidebar-foot">
+          <button className="foot-btn" onClick={() => setShowSettings(!showSettings)}><Settings size={16}/> 设置</button>
+          <button className="foot-btn icon-only" title={theme==='dark'?'切换白天':'切换夜间'} onClick={() => setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}</button>
+        </div>
       </aside>
       <main className="main">
+        <header className="topbar">
+          <span className="topbar-title">{sessions.find((x)=>x.id===activeId)?.title ?? 'TuForge'}</span>
+          <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
+        </header>
         {showSettings && (
           <div className="settings">
             <label>服务商
@@ -251,7 +261,7 @@ export default function App(): React.JSX.Element {
             </div>
           )}
           {items.map((item, i) => (
-            <div key={i} className={`msg ${item.kind}`}>{item.text}</div>
+            <div key={i} className={`msg ${item.kind}`}>{item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.text}</div>
           ))}
           {busy && <div className="msg tool">思考中…</div>}
           <div ref={bottomRef} />
@@ -285,10 +295,10 @@ export default function App(): React.JSX.Element {
             onKeyDown={(e) => e.key === 'Enter' && send()}
           />
           <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
-            <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> 🌙夜间排队
+            <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队
           </label>
           {queued && <button onClick={() => setQueued(null)}>取消排队</button>}
-          <button className="primary" onClick={() => send()} disabled={busy}>发送</button>
+          <button className="primary send-btn" onClick={() => send()} disabled={busy}><ArrowUp size={18}/></button>
         </div></div>
       </main>
     </div>

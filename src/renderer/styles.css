@@ -56,3 +56,31 @@ button:disabled{opacity:.45;cursor:default}
 .diff .del{color:#ff9d8a;background:rgba(255,123,114,.09)}
 .diff .add{color:#a7d7a0;background:rgba(126,231,135,.09)}
 ::-webkit-scrollbar{width:9px}::-webkit-scrollbar-thumb{background:#44423f;border-radius:99px}::-webkit-scrollbar-track{background:transparent}
+
+/* 白天主题（Claude 式奶油白） */
+:root[data-theme="light"]{
+  --bg:#faf9f5; --panel:#f0eee6; --panel2:#ffffff; --line:#e3e0d5;
+  --text:#1f1e1d; --muted:#73706a; --accent:#c2613f; --accent2:#a94f30;
+  --user:#efede6; --blue:#2f6f8f;
+}
+:root[data-theme="light"] .session-item{color:#3d3a35}
+:root[data-theme="light"] .session-item:hover{background:#e8e5da}
+:root[data-theme="light"] .session-item.active{background:#e2ded2;color:#1f1e1d}
+:root[data-theme="light"] .new-chat{background:#fff}
+:root[data-theme="light"] .new-chat:hover{background:#f5f3ec}
+:root[data-theme="light"] button{background:#fff}
+:root[data-theme="light"] button.primary{background:var(--accent);color:#fff}
+:root[data-theme="light"] .composer{box-shadow:0 10px 34px rgba(60,50,30,.12)}
+:root[data-theme="light"] .chip{background:#fff;color:#3d3a35}
+:root[data-theme="light"] .msg.tool{background:rgba(47,111,143,.07)}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:13px 22px;border-bottom:1px solid var(--line)}
+.topbar-title{font-size:14.5px;font-weight:600;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-chip{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:5px 12px;white-space:nowrap}
+.sidebar-foot{display:flex;gap:8px}
+.foot-btn{flex:1;display:inline-flex;align-items:center;justify-content:center;gap:7px;background:transparent;border:1px solid transparent;color:var(--muted);border-radius:11px;padding:9px}
+.foot-btn:hover{background:var(--panel2);color:var(--text)}
+.foot-btn.icon-only{flex:0 0 42px}
+.new-chat{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.meta{display:flex;align-items:center;gap:6px}
+.msg.tool{display:flex;align-items:center;gap:7px}
+.send-btn{border-radius:50%!important;width:38px;height:38px;padding:0!important;display:grid;place-items:center;flex:0 0 38px}
