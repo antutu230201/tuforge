@@ -322,6 +322,11 @@ export default function App(): React.JSX.Element {
                 ))}
               </span>
             </label>
+            <div className="meta">TuForge v0.1.0 · 开源桌面编程 Agent · MIT
+              <button style={{marginLeft:10}} onClick={async ()=>{
+                try{const r=await fetch('https://api.github.com/repos/antutu230201/tuforge/releases/latest');if(r.status===404){alert('暂无正式 Release，当前已是最新开发版');return}const d=await r.json() as {tag_name:string};alert('最新版本：'+d.tag_name)}catch{alert('检查更新失败，请看网络')}
+              }}>检查更新</button>
+            </div>
             <button className="primary" onClick={async () => {
               await window.tuforge.saveSettings(settings)
               setShowSettings(false)
