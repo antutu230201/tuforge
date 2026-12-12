@@ -158,7 +158,7 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     const ws = loadSettings().workspace
     if (!ws) return res('未选择工作区')
     execFile('git', ['status', '--short'], { cwd: ws }, (_e1, status) => {
-      execFile('git', ['diff', '--stat'], { cwd: ws }, (_e2, stat) => res(`改动文件:\n${status || '(无)'}\n统计:\n${stat || '(无)'}`))
+      execFile('git', ['diff'], { cwd: ws, maxBuffer: 5*1024*1024 }, (_e2, diff) => res(`改动文件:\n${status || '(无)'}\n${(diff||'').slice(0,30000)}`))
     })
   }))
   ipcMain.handle('checkpoint:restore', () => {
