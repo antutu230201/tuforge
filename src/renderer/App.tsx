@@ -277,12 +277,7 @@ export default function App(): React.JSX.Element {
       <main className="main">
         <header className="topbar">
           <span className="topbar-title">{sessions.find((x)=>x.id===activeId)?.title ?? 'TuForge'}</span>
-          <span className="topbar-right">
-            <button className="chip-btn" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>
-              {settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}
-            </button>
-            <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
-          </span>
+          <span className="topbar-right"><button className="chip-btn" title="查看改动" onClick={async ()=>{setFiles(null);setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={15}/></button></span>
         </header>
         {showSettings && (
           <div className="settings">
@@ -454,11 +449,12 @@ export default function App(): React.JSX.Element {
           <button className={`toggle-pill ${planMode?'on':''}`} title="先出计划确认再执行" onClick={()=>setPlanMode(!planMode)}>计划模式</button>
           <button className={`toggle-pill ${nightQueue?'on':''}`} title="非折扣时段先排队，22:00 自动发送" onClick={()=>setNightQueue(!nightQueue)}><MoonStar size={13}/> 夜间排队</button>
           {queued && <button className="toggle-pill on" onClick={() => setQueued(null)}>取消排队</button>}
-          <span className="composer-model">{settings.model}</span>
+          <button className="toggle-pill" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>{settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}</button>
+          <select className="model-select" title="切换模型" value={settings.preset} onChange={async (e)=>{const pr=PRESET_OPTIONS.find((o)=>o.id===e.target.value)!;const next={...settings,preset:pr.id,baseUrl:pr.baseUrl||settings.baseUrl,model:pr.model||settings.model};setSettings(next);await window.tuforge.saveSettings(next)}}>{PRESET_OPTIONS.map((o)=><option key={o.id} value={o.id}>{o.label} · {o.model||settings.model}</option>)}</select>
           {busy
             ? <button className="primary send-btn stop" title="停止生成" onClick={async ()=>{await window.tuforge.stopChat();setBusy(false)}}><Square size={15}/></button>
             : <button className="primary send-btn" onClick={() => send()}><ArrowUp size={18}/></button>}
-        </div></div>
+        </div><div className="workspace-bar"><FolderTree size={13}/> {settings.workspace||'未选择工作区'}<span className="ws-sep">·</span>{settings.model}</div></div>
       </main>
 
       {onboardStep >= 0 && settings && (

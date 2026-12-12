@@ -289,3 +289,14 @@ button.primary:hover{background:var(--accent2)}
 .approval pre{font-family:"JetBrains Mono",ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
 .approval .row button{flex:0 0 auto}
 .plus-menu button{white-space:nowrap}
+
+/* Codex: 模型下拉 + 工作区条 */
+.model-select{background:transparent;border:none;color:var(--muted);font-size:13px;max-width:220px;cursor:pointer;flex-shrink:0}
+.model-select:hover{color:var(--text)}
+.model-select option{background:var(--panel2);color:var(--text)}
+.workspace-bar{display:flex;align-items:center;gap:6px;justify-content:center;color:var(--muted);font-size:12px;padding:8px 0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ws-sep{opacity:.5}
+.composer-wrap{padding-bottom:10px}
+.composer-wrap{display:flex;flex-direction:column;align-items:center}
+.composer{width:min(768px,100%)}
+.workspace-bar{width:min(768px,100%)}
