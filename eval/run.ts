@@ -49,7 +49,7 @@ async function main(): Promise<void> {
       await runAgent(
         { provider, tools: createTools(workspace), maxSteps: 15, approve: async () => true },
         [
-          { role: 'system', content: '你是 TuForge 编程 agent。先查看文件再修改，改完可跑命令验证。' },
+          { role: 'system', content: '你是 TuForge 编程 agent。先查看文件再修改，改完跑命令验证。新建 JS 文件先看项目模块风格；没有 package.json 时用 CommonJS（module.exports），不要用 ESM export。' },
           { role: 'user', content: task.prompt }
         ],
         (e) => {
