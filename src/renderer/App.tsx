@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
+import { marked } from 'marked'
+import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
 
 interface Settings {
+  permissionMode?: string
   preset: string
   baseUrl: string
   apiKey: string
@@ -34,6 +36,8 @@ declare global {
       pickWorkspace: () => Promise<string>
       importCcswitch: () => Promise<{baseUrl:string;apiKey:string;model:string;source:string}|null>
       sendChat: (sessionId: string, text: string) => Promise<boolean>
+      stopChat: () => Promise<boolean>
+      listFiles: () => Promise<string[]>
       resetChat: (sessionId: string) => Promise<boolean>
       respondApproval: (id: string, ok: boolean) => Promise<boolean>
       onChatEvent: (cb: (event: never) => void) => void
@@ -94,6 +98,8 @@ export default function App(): React.JSX.Element {
     return () => mq.removeEventListener('change', apply)
   }, [theme])
   const [queued, setQueued] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+  const [files, setFiles] = useState<string[] | null>(null)
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -168,6 +174,14 @@ export default function App(): React.JSX.Element {
   }
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='k') { e.preventDefault(); const id=crypto.randomUUID(); setSessions((prev)=>[{id,title:'新会话',items:[]},...prev]); setActiveId(id) }
+      if ((e.ctrlKey||e.metaKey) && e.key===',') { e.preventDefault(); setShowSettings((v)=>!v) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  useEffect(() => {
     if (!queued) return
     const t = setInterval(() => {
       if (inDiscount()) { const q = queued; setQueued(null); void send(q) }
@@ -191,8 +205,9 @@ export default function App(): React.JSX.Element {
         >
           <Plus size={16}/> 新会话
         </button>
+        <label className="search-box"><Search size={14}/><input placeholder="搜索会话" value={search} onChange={(e)=>setSearch(e.target.value)} /></label>
         <div className="session-list">
-          {sessions.map((x) => (
+          {sessions.filter((x)=>x.title.includes(search)).map((x) => (
             <div
               key={x.id}
               className={`session-item ${x.id === activeId ? 'active' : ''}`}
@@ -231,7 +246,13 @@ export default function App(): React.JSX.Element {
       <main className="main">
         <header className="topbar">
           <span className="topbar-title">{sessions.find((x)=>x.id===activeId)?.title ?? 'TuForge'}</span>
-          <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
+          <span className="topbar-right">
+            <button className="chip-btn" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>
+              {settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}
+            </button>
+            <button className="chip-btn" title="文件树" onClick={async ()=>setFiles(files?null:await window.tuforge.listFiles())}><FolderTree size={14}/></button>
+            <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
+          </span>
         </header>
         {showSettings && (
           <div className="settings">
@@ -293,7 +314,7 @@ export default function App(): React.JSX.Element {
             </div>
           )}
           {items.map((item, i) => (
-            <div key={i} className={`msg ${item.kind}`}>{item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.text}</div>
+            <div key={i} className={`msg ${item.kind}`}>{item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
           ))}
           {busy && <div className="msg tool">思考中…</div>}
           <div ref={bottomRef} />
@@ -319,6 +340,12 @@ export default function App(): React.JSX.Element {
             </span>
           </div>
         )}
+        {files && (
+          <div className="file-panel">
+            <div className="file-panel-head">工作区文件（{files.length}）<button onClick={()=>setFiles(null)}><X size={14}/></button></div>
+            {files.length===0 ? <div className="meta">未选择工作区或目录为空</div> : files.map((f)=>(<div key={f} className="file-item" onClick={()=>setInput((v)=>v+' @'+f)}>{f}</div>))}
+          </div>
+        )}
         <div className="composer-wrap"><div className="composer">
           <input
             value={input}
@@ -330,7 +357,9 @@ export default function App(): React.JSX.Element {
             <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队
           </label>
           {queued && <button onClick={() => setQueued(null)}>取消排队</button>}
-          <button className="primary send-btn" onClick={() => send()} disabled={busy}><ArrowUp size={18}/></button>
+          {busy
+            ? <button className="primary send-btn stop" title="停止生成" onClick={async ()=>{await window.tuforge.stopChat();setBusy(false)}}><Square size={15}/></button>
+            : <button className="primary send-btn" onClick={() => send()}><ArrowUp size={18}/></button>}
         </div></div>
       </main>
 
