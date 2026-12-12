@@ -1,6 +1,6 @@
 /**
  * TuForge 评估运行器
- * 用法: TUORGE_BASE_URL=... TUORGE_API_KEY=... TUORGE_MODEL=... npx tsx eval/run.ts
+ * 用法: TUFORGE_BASE_URL=... TUFORGE_API_KEY=... TUFORGE_MODEL=... npx tsx eval/run.ts
  * 每个任务：临时目录放初始文件 → agent 干活 → 跑验证命令 → 记录成功/token/耗时
  */
 import { execFile } from 'node:child_process'
@@ -21,10 +21,10 @@ function check(workspace: string, command: string): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const baseUrl = process.env.TUORGE_BASE_URL
-  const model = process.env.TUORGE_MODEL
+  const baseUrl = process.env.TUFORGE_BASE_URL
+  const model = process.env.TUFORGE_MODEL
   if (!baseUrl || !model) {
-    console.error('请设置 TUORGE_BASE_URL 和 TUORGE_MODEL（TUORGE_API_KEY 可选）')
+    console.error('请设置 TUFORGE_BASE_URL 和 TUFORGE_MODEL（TUFORGE_API_KEY 可选）')
     process.exit(1)
   }
 
@@ -40,7 +40,7 @@ async function main(): Promise<void> {
     const provider = new OpenAICompatProvider({
       id: 'eval',
       baseUrl,
-      apiKey: process.env.TUORGE_API_KEY ?? 'none',
+      apiKey: process.env.TUFORGE_API_KEY ?? 'none',
       model
     })
     const started = Date.now()
