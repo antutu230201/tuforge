@@ -70,6 +70,7 @@ TUFORGE_BASE_URL=... TUFORGE_API_KEY=... TUFORGE_MODEL=... npx tsx eval/run.ts
 ```
 
 实测记录（2026-12-12，免费 Colab T4 自托管）：Qwen3.5-9B（4bit）通过 **7/8**（46,959 tokens）；
+- xing4.1-preview（TokenRhythm）：7/8 通过，42,343 tokens，约 92 秒
 Qwen2.5-3B 两轮分别为 2/5 与 1/5。模型差距一目了然，换大模型预期进一步提升——
 评估集的价值正是把这种差距量化出来。
 
