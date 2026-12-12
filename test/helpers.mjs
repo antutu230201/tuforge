@@ -19,6 +19,20 @@ export function initRepo(dir, { autocrlf = false } = {}) {
   gitOut(dir, ['config', 'user.name', 'tuforge-test'])
   gitOut(dir, ['config', 'commit.gpgsign', 'false'])
   gitOut(dir, ['config', 'core.autocrlf', String(autocrlf)])
+  // 有些沙箱环境的 git 包装器会把 core.autocrlf 从仓库 config 里剥掉，
+  // 配置写了也不生效（本地复现时两个 autocrlf 测试就是这么挂的，真实 git/CI 上不剥）。
+  // 再用环境变量配置兜一层：GIT_CONFIG_* 与仓库 config 等价、优先级更高，
+  // 测试进程后续起的所有 git 子进程（包括产品代码起的）都会继承。
+  // 同一测试文件里的用例顺序执行，每次建仓库都按本次的 autocrlf 重设，不会串。
+  if (autocrlf) {
+    process.env.GIT_CONFIG_COUNT = '1'
+    process.env.GIT_CONFIG_KEY_0 = 'core.autocrlf'
+    process.env.GIT_CONFIG_VALUE_0 = 'true'
+  } else {
+    delete process.env.GIT_CONFIG_COUNT
+    delete process.env.GIT_CONFIG_KEY_0
+    delete process.env.GIT_CONFIG_VALUE_0
+  }
   return dir
 }
 
