@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  TINY_PNG, activeThread, approveAll, approveEverything, assert, bodyText, captureDownloads, click, fill, focused, gone, hover, input,
+  TINY_PNG, activeThread, approveAll, approveEverything, assert, bodyText, captureSaveDialog, click, fill, focused, gone, hover, input,
   log, mathAdd, newThread, pageSession, pillOn, press, readJson, renameFromTop, runSection, see, send, setPermission, setTheme, shot,
   step, threadCount, type, until, waitJson, waitStatus, withFocus, writeMath, BUGGY_MATH, FIX_PROMPT
 } from '../lib/ui.mjs'
@@ -340,7 +340,10 @@ export default async function chat() {
       assert.equal(await page.locator('.composer-menu-files .menu-item').count(), 1)
       await press(page, 'Tab')
       assert.equal(await input(page).inputValue(), '看看 @math.js ')
-      await fill(page, input(page), '@')
+      // Linux 无头环境里 fill 不一定能选中旧文本替换掉，会变成追加；点进去全选再打
+      await click(page, input(page))
+      await press(page, 'Control+A')
+      await type(page, input(page), '@')
       await page.locator('.composer-menu-files').waitFor({ state: 'visible' })
       await press(page, 'ArrowDown')
       await press(page, 'Enter')
@@ -411,7 +414,7 @@ export default async function chat() {
       await page.locator('.jump-bottom').waitFor({ state: 'visible' })
       await click(page, page.locator('.jump-bottom'))
       await gone(page, '.jump-bottom')
-      const folder = await captureDownloads(ctx.app)
+      const folder = await captureSaveDialog(ctx.app)
       await click(page, page.locator('[data-testid="thread-menu"]'))
       await click(page, page.locator('.thread-menu .menu-item', { hasText: '导出对话' }))
       const file = join(folder, 'tuforge-加法修复.md')
@@ -500,7 +503,8 @@ export default async function chat() {
     })
 
     await step(ctx, '夜间排队：不在折扣时段就先排队，可以"现在就发"或取消', async () => {
-      const hour = new Date().getHours()
+      // 小时数要按应用里看到的本地时间算：脚本进程和应用可能不在一个时区（比如 CI 是 UTC）
+      const hour = await page.evaluate(() => new Date().getHours())
       const bar = page.locator('[data-testid="night-queued"]')
       await click(page, page.locator('[data-testid="night-queue"]'))
       assert.equal(await pillOn(page.locator('[data-testid="night-queue"]')), true)
@@ -510,6 +514,8 @@ export default async function chat() {
         return
       }
       await fill(page, input(page), '夜里再问：你好呀')
+      // Linux 无头环境里 fill 不一定把焦点给输入框，先点一下再按 Enter，不然按键落到 body 上
+      await click(page, input(page))
       await press(page, 'Enter')
       await bar.waitFor({ state: 'visible' })
       assert.equal(await input(page).inputValue(), '', '排队的话先从输入框拿走')
@@ -517,6 +523,7 @@ export default async function chat() {
       await click(page, bar.locator('.btn', { hasText: '取消排队' }))
       await gone(page, '[data-testid="night-queued"]')
       assert.equal(await input(page).inputValue(), '夜里再问：你好呀', '取消后话回到输入框')
+      await click(page, input(page))
       await press(page, 'Enter')
       await bar.waitFor({ state: 'visible' })
       await click(page, bar.locator('.btn', { hasText: '现在就发' }))

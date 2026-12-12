@@ -56,6 +56,8 @@ async function runSettings() {
       assert.equal(await auto.getAttribute('aria-checked'), 'true')
       await click(page, auto)
       await waitJson(ctx.dir, 'settings.json', (s) => s.permissionMode === 'ask')
+      // 界面状态比 settings.json 落盘慢一拍，等按钮文字跟上再断言
+      await until(page, () => document.querySelector('[data-testid="permission-mode"]')?.textContent?.includes('逐个审批'))
       assert.match(await page.locator('[data-testid="permission-mode"]').innerText(), /逐个审批/, '输入框下的按钮跟着变')
       await click(page, auto)
       await waitJson(ctx.dir, 'settings.json', (s) => s.permissionMode === 'auto')
@@ -160,6 +162,7 @@ async function runSettings() {
       }
       await pick(basename(other))
       await waitJson(ctx.dir, 'settings.json', (s) => s.workspace === other)
+      await until(page, (name) => document.querySelector('[data-testid="workspace-switch"]')?.textContent?.includes(name), basename(other))
       assert.match(await page.locator('[data-testid="workspace-switch"]').innerText(), new RegExp(basename(other)))
       await shot(page, 'settings-06-切换项目')
       await pick(basename(ctx.workspace))
