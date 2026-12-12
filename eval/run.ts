@@ -1,0 +1,75 @@
+/**
+ * TuForge 评估运行器
+ * 用法: TUORGE_BASE_URL=... TUORGE_API_KEY=... TUORGE_MODEL=... npx tsx eval/run.ts
+ * 每个任务：临时目录放初始文件 → agent 干活 → 跑验证命令 → 记录成功/token/耗时
+ */
+import { execFile } from 'node:child_process'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { runAgent } from '../src/agent/loop'
+import { createTools } from '../src/agent/tools'
+import { OpenAICompatProvider } from '../src/agent/providers/openai-compat'
+import { TASKS } from './tasks'
+
+function check(workspace: string, command: string): Promise<boolean> {
+  return new Promise((resolvePromise) => {
+    execFile('/bin/sh', ['-c', command], { cwd: workspace, timeout: 30_000 }, (err) =>
+      resolvePromise(!err)
+    )
+  })
+}
+
+async function main(): Promise<void> {
+  const baseUrl = process.env.TUORGE_BASE_URL
+  const model = process.env.TUORGE_MODEL
+  if (!baseUrl || !model) {
+    console.error('请设置 TUORGE_BASE_URL 和 TUORGE_MODEL（TUORGE_API_KEY 可选）')
+    process.exit(1)
+  }
+
+  console.log(`模型: ${model} @ ${baseUrl}\n`)
+  let passed = 0
+  let totalTokens = 0
+
+  for (const task of TASKS) {
+    const workspace = await mkdtemp(join(tmpdir(), `tuforge-eval-${task.id}-`))
+    for (const [name, content] of Object.entries(task.files)) {
+      await writeFile(join(workspace, name), content)
+    }
+    const provider = new OpenAICompatProvider({
+      id: 'eval',
+      baseUrl,
+      apiKey: process.env.TUORGE_API_KEY ?? 'none',
+      model
+    })
+    const started = Date.now()
+    let steps = 0
+    try {
+      await runAgent(
+        { provider, tools: createTools(workspace), maxSteps: 15, approve: async () => true },
+        [
+          { role: 'system', content: '你是 TuForge 编程 agent。先查看文件再修改，改完可跑命令验证。' },
+          { role: 'user', content: task.prompt }
+        ],
+        (e) => {
+          if (e.type === 'tool-start') steps++
+        }
+      )
+    } catch (err) {
+      console.log(`✗ ${task.name} — agent 出错: ${err instanceof Error ? err.message : err}`)
+      continue
+    }
+    const ok = await check(workspace, task.check)
+    const seconds = ((Date.now() - started) / 1000).toFixed(1)
+    totalTokens += provider.totalUsage.totalTokens
+    if (ok) passed++
+    console.log(
+      `${ok ? '✓' : '✗'} ${task.name} — ${steps} 次工具调用, ${provider.totalUsage.totalTokens} tokens, ${seconds}s`
+    )
+  }
+
+  console.log(`\n结果: ${passed}/${TASKS.length} 通过, 总用量 ${totalTokens} tokens`)
+}
+
+main()
