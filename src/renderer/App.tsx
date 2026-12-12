@@ -22,6 +22,7 @@ interface Session {
   id: string
   title: string
   items: ChatItem[]
+  pinned?: boolean
 }
 
 interface Approval {
@@ -222,12 +223,13 @@ export default function App(): React.JSX.Element {
         </button>
         <label className="search-box"><Search size={14}/><input placeholder="搜索会话" value={search} onChange={(e)=>setSearch(e.target.value)} /></label>
         <div className="session-list">
-          {sessions.filter((x)=>x.title.includes(search)).map((x) => (
+          {[...sessions].sort((a,b)=>Number(b.pinned||false)-Number(a.pinned||false)).filter((x)=>x.title.includes(search)).map((x) => (
             <div
               key={x.id}
               className={`session-item ${x.id === activeId ? 'active' : ''}`}
               onClick={() => setActiveId(x.id)}
             >
+              <button className="session-del" title={x.pinned?"取消置顶":"置顶"} onClick={(e)=>{e.stopPropagation();setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,pinned:!y.pinned}:y))}}>{x.pinned?"📌":"📍"}</button>
               <span className="session-title" title="双击重命名" onDoubleClick={(e)=>{e.stopPropagation();const t=prompt('会话名称',x.title);if(t)setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,title:t}:y))}}>{x.title}</span>
               <button
                 className="session-del"
