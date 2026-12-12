@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { marked } from 'marked'
 import hljs from 'highlight.js/lib/common'
 marked.use({ renderer: { code({text, lang}: {text:string; lang?:string}) { const l = lang && hljs.getLanguage(lang) ? lang : 'plaintext'; return `<pre><code class="hljs language-${l}">${hljs.highlight(text,{language:l}).value}</code></pre>` } } })
-import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Terminal, GitBranch, Mic, Paperclip, Copy, RotateCcw, Download, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
+import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Terminal, GitBranch, Mic, Paperclip, Copy, RotateCcw, Download, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer, Pin, PinOff } from 'lucide-react'
 
 interface Settings {
   permissionMode?: string
@@ -236,7 +236,7 @@ export default function App(): React.JSX.Element {
               className={`session-item ${x.id === activeId ? 'active' : ''}`}
               onClick={() => setActiveId(x.id)}
             >
-              <button className="session-del" title={x.pinned?"取消置顶":"置顶"} onClick={(e)=>{e.stopPropagation();setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,pinned:!y.pinned}:y))}}>{x.pinned?"📌":"📍"}</button>
+              <button className="session-del" title={x.pinned?"取消置顶":"置顶"} onClick={(e)=>{e.stopPropagation();setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,pinned:!y.pinned}:y))}}>{x.pinned?<PinOff size={13}/>:<Pin size={13}/>}</button>
               <span className="session-title" title="双击重命名" onDoubleClick={(e)=>{e.stopPropagation();const t=prompt('会话名称',x.title);if(t)setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,title:t}:y))}}>{x.title}</span>
               <button
                 className="session-del"
@@ -259,6 +259,8 @@ export default function App(): React.JSX.Element {
               </button>
             </div>
           ))}
+        </div>
+        <div className="sidebar-info">
           <div className="meta"><FolderOpen size={13}/> {settings.workspace || '未选择工作区'}</div>
           {(()=>{try{const rec=JSON.parse(localStorage.getItem('tuforge-workspaces')||'[]') as string[];return rec.filter((w)=>w!==settings.workspace).slice(0,5).map((w)=>(<div key={w} className="file-item" title={w} onClick={async ()=>{const next={...settings,workspace:w};setSettings(next);await window.tuforge.saveSettings(next)}}>↪ {w.split(/[\\/]/).pop()}</div>))}catch{return null}})()}
           <div className="meta"><Cpu size={13}/> {settings.model}</div>
@@ -337,7 +339,7 @@ export default function App(): React.JSX.Element {
               </span>
             </label>
             {(()=>{try{const rec=JSON.parse(localStorage.getItem('tuforge-usage')||'{}') as Record<string,number>;const days=Object.entries(rec).sort().slice(-7);if(!days.length)return null;return <div className="meta">近 7 天用量：{days.map(([d,n])=>`${d.slice(5)} ${n.toLocaleString()}`).join(' · ')} tokens</div>}catch{return null}})()}
-            <div className="meta">TuForge v0.1.0 · 开源桌面编程 Agent · MIT
+            <div className="meta">TuForge v0.3.0 · 开源桌面编程 Agent · MIT
               <button style={{marginLeft:10}} onClick={async ()=>{
                 try{const r=await fetch('https://api.github.com/repos/antutu230201/tuforge/releases/latest');if(r.status===404){alert('暂无正式 Release，当前已是最新开发版');return}const d=await r.json() as {tag_name:string};alert('最新版本：'+d.tag_name)}catch{alert('检查更新失败，请看网络')}
               }}>检查更新</button>
@@ -362,11 +364,13 @@ export default function App(): React.JSX.Element {
             </div>
           )}
           {items.map((item, i) => (
-            <div key={i} className={`msg ${item.kind}`}>{item.kind==='assistant' && !item.text.endsWith('▍') ? <span className="msg-actions">
+            <div key={i} className={`msg ${item.kind}`}>
+            {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.kind==='error' ? <>{item.text} <button onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}>重试</button></> : item.text}
+            {item.kind==='assistant' && !item.text.endsWith('▍') ? <span className="msg-actions">
               <button title="复制" onClick={()=>navigator.clipboard.writeText(item.text)}><Copy size={13}/></button>
               <button title="重新回答" onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}><RotateCcw size={13}/></button>
             </span> : null}
-            {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.kind==='error' ? <>{item.text} <button onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}>重试</button></> : item.text}</div>
+            </div>
           ))}
           {busy && <div className="msg tool">思考中… {elapsed}s</div>}
           <div ref={bottomRef} />
@@ -418,7 +422,7 @@ export default function App(): React.JSX.Element {
           <textarea
             rows={1}
             value={input}
-            placeholder="描述任务…（/clear /plan /test /review /doc /commit，@ 引用文件）"
+            placeholder="描述任务，@ 引用文件，/ 查看命令"
             onPaste={(e)=>{const f=[...e.clipboardData.files].find((x)=>x.type.startsWith('image/'));if(f){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}}}
             onChange={async (e) => { const v=e.target.value; setInput(v); const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {

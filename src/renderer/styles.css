@@ -181,3 +181,51 @@ button:active{transform:scale(.97)}
 .diff-del{background:rgba(248,81,73,.15);color:#f85149}
 .diff-hunk{color:#58a6ff}
 .attach-thumb{width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle}
+
+/* ===== Codex 式布局重做 ===== */
+:root{--bg:#212121;--panel:#171717;--panel2:#2a2a2a;--line:#ffffff14;--text:#ececec;--muted:#a3a3a3;--accent:#ececec;--accent2:#d4d4d4;--user:#2f2f2f;--blue:#a3a3a3}
+:root[data-theme="light"]{--bg:#ffffff;--panel:#f9f9f9;--panel2:#f4f4f4;--line:#00000014;--text:#0d0d0d;--muted:#6b6b6b;--accent:#0d0d0d;--accent2:#333;--user:#f4f4f4;--blue:#6b6b6b}
+.sidebar{width:260px;padding:12px 10px;gap:8px}
+.logo{font-size:15px;padding:6px 10px}
+.logo-mark{width:24px;height:24px;border-radius:7px;font-size:13px;background:var(--text);color:var(--bg);box-shadow:none}
+.new-chat{justify-content:flex-start;background:transparent;border:none;padding:9px 10px;border-radius:9px;font-size:14px}
+.new-chat:hover{background:var(--panel2)}
+.search-box{background:transparent;border:none;padding:7px 10px}
+.session-item{padding:8px 10px;border-radius:9px;font-size:14px;gap:6px}
+.session-title{flex:1}
+.session-del{display:grid;place-items:center;width:24px;height:24px;border-radius:6px}
+.sidebar-info{border-top:1px solid var(--line);padding:10px 4px 2px;display:flex;flex-direction:column;gap:6px}
+.sidebar-info .meta{padding:0 6px}
+.topbar{padding:10px 16px;border-bottom:none}
+.topbar-title{font-size:14px;font-weight:500}
+.chip-btn{background:transparent;border:none;border-radius:8px;padding:7px 9px}
+.chip-btn:hover{background:var(--panel2)}
+.model-chip{background:transparent;border:none;padding:6px 8px}
+.chat{padding:24px max(24px,calc((100% - 768px)/2)) 16px;gap:18px}
+.msg{max-width:768px;padding:0;font-size:15px;line-height:1.7}
+.msg.user{background:var(--user);padding:10px 16px;border-radius:20px;max-width:70%}
+.msg.assistant{padding:0}
+.msg.tool{background:transparent;border:none;color:var(--muted);padding:0;font-family:inherit;font-size:13.5px}
+.msg.usage{font-size:12.5px}
+.msg-actions{opacity:0;transition:opacity .15s}
+.msg:hover .msg-actions{opacity:1}
+.empty h1{font-size:28px;font-weight:600}
+.chip{background:transparent;border:1px solid var(--line);border-radius:12px;padding:10px 14px;color:var(--muted)}
+.chip:hover{color:var(--text);background:var(--panel2);transform:none}
+.composer-wrap{padding:8px 24px 20px}
+.composer{max-width:768px;border-radius:24px;padding:14px 14px 10px 18px;flex-wrap:wrap;align-items:center;box-shadow:0 4px 24px rgba(0,0,0,.18);background:var(--panel2)}
+.composer textarea{flex:1 1 100%;order:-1;padding:2px 0 10px;font-size:16px;min-height:28px}
+.composer .icon-btn{width:34px;height:34px;flex-basis:34px}
+button.primary{background:var(--text);color:var(--bg);border:none}
+button.primary:hover{background:var(--accent2)}
+.send-btn{margin-left:auto;width:34px;height:34px;flex-basis:34px}
+.night-toggle{font-size:12.5px;padding:6px 8px;border-radius:8px}
+.night-toggle:hover{background:var(--panel)}
+.night-toggle input{accent-color:var(--text)}
+.settings{border-bottom:1px solid var(--line)}
+.file-panel,.approval,.at-menu{max-width:768px}
+.msg{animation:none}
+.session-item{position:relative}
+.session-item .session-del{position:absolute;right:6px;top:50%;transform:translateY(-50%)}
+.session-item .session-del:first-child{right:32px}
+.session-title{padding-right:52px}
