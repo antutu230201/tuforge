@@ -109,15 +109,17 @@ export async function withFocus(ctx, run) {
 }
 
 /**
- * 让下载直接落进临时目录并返回这个目录。
+ * 让保存对话框直接存进临时目录并返回这个目录（文件名用对话框默认路径里的）。
  * 不拦的话"导出对话"会弹出系统的保存框，自动化就卡住了。
  */
-export async function captureDownloads(app) {
+export async function captureSaveDialog(app) {
   const dir = mkdtempSync(join(tmpdir(), 'tuforge-dl-'))
-  await app.evaluate(({ session }, folder) => {
-    session.defaultSession.on('will-download', (_event, item) => {
-      item.setSavePath(process.getBuiltinModule('node:path').join(folder, item.getFilename()))
-    })
+  await app.evaluate(({ dialog }, folder) => {
+    dialog.showSaveDialog = async (...args) => {
+      const options = args.at(-1) ?? {}
+      const name = process.getBuiltinModule('node:path').basename(options.defaultPath ?? 'tuforge-任务.md')
+      return { canceled: false, filePath: process.getBuiltinModule('node:path').join(folder, name) }
+    }
   }, dir)
   return dir
 }
@@ -145,7 +147,8 @@ export async function runSection(section, title, body, options = {}) {
 
 /** 把这一轮攒下的控制台报错记成一步 */
 export async function consoleClean(ctx) {
-  const real = ctx.errors.filter((text) => !/Security Warning|Insecure Content-Security-Policy/.test(text))
+  // ERR_CERT_AUTHORITY_INVALID 是检查更新连 GitHub 时沙箱代理证书的问题，界面上已如实提示失败，不算应用报错
+  const real = ctx.errors.filter((text) => !/Security Warning|Insecure Content-Security-Policy|ERR_CERT_AUTHORITY_INVALID/.test(text))
   record(ctx.section, '控制台无报错', real.length === 0, { error: real.map(redact).join(' | ').slice(0, 400) })
 }
 
