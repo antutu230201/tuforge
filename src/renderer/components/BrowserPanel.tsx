@@ -113,16 +113,20 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
       el.setAttribute('src', url)
       return
     }
-    el.loadURL(url).catch((err: unknown) => {
-      // 打不开（端口上没有服务、地址不安全……）：这种失败不一定触发 did-fail-load，在这里把原因显示出来
-      setLoading(false)
-      setFailure(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''))
-    })
+    el.loadURL(url).then(
+      // 页面到了：地址栏换成实际到达的地址（中途跳转过的也算）
+      () => setAddress(el.getURL()),
+      (err: unknown) => {
+        // 打不开（端口上没有服务、地址不安全……）：这种失败不一定触发 did-fail-load，在这里把原因显示出来
+        setLoading(false)
+        setFailure(String((err as Error)?.message ?? err).replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, ''))
+      }
+    )
   }
 
-  // 外部要求打开新地址
+  // 外部要求打开新地址（Agent 又打开了预览）：地址栏先换成这个地址，页面跳过去之后显示的就是它
   useEffect(() => {
-    if (request?.url) navigate(request.url)
+    if (request?.url) { setAddress(request.url); navigate(request.url) }
   }, [request?.n]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 找出本机在跑的开发服务器；再看命令输出里有没有冒出地址

@@ -8,7 +8,9 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { closeApp, input, makeDemoWorkspace, openApp, projectRoot, see, setTheme, waitStatus } from './lib/ui.mjs'
+import {
+  click, closeApp, gone, input, makeDemoWorkspace, openApp, press, projectRoot, see, setTheme, type, waitStatus
+} from './lib/ui.mjs'
 
 // gifenc 和 pngjs 都是 CommonJS 包，在 Node 里不能按命名导入，用 require 取
 const requirePkg = createRequire(import.meta.url)
@@ -34,32 +36,56 @@ async function record(page, run) {
   let recording = true
   const loop = (async () => {
     while (recording) {
-      frames.push({ at: Date.now(), png: await page.screenshot({ type: 'png' }) })
+      try {
+        frames.push({ at: Date.now(), png: await page.screenshot({ type: 'png' }) })
+      } catch {
+        // 应用已经关了：不录了。真正的原因由后面的流程报出来，别让这里抢先把进程带崩
+        return
+      }
       await sleep(25)
     }
   })()
   const started = Date.now()
-  await run()
-  recording = false
-  await loop
+  try {
+    await run()
+  } finally {
+    recording = false
+    await loop
+  }
   return { frames, started }
 }
 function encodeGif({ frames, started }, file) {
+  if (frames.length === 0) throw new Error('一帧都没录到')
   const gap = 1000 / FPS
   const count = Math.ceil((frames.at(-1).at - started) / gap)
   const { width, height } = PNG.sync.read(frames[0].png)
   const gif = GIFEncoder()
+  // 画面没变的几格并进上一帧的停留时间：静止的时候不用一帧一帧地重复，GIF 小很多
+  let written = 0
+  let hold = null
+  const flush = () => {
+    if (!hold) return
+    const { data } = PNG.sync.read(hold.png)
+    const palette = quantize(data, 256, { format: 'rgb444', oneBitAlpha: true })
+    gif.writeFrame(applyPalette(data, palette, 'rgb444'), width, height, { palette, delay: hold.delay, repeat: 0 })
+    written += 1
+  }
   let cursor = 0
   for (let i = 0; i < count; i++) {
     const until = started + (i + 1) * gap
     while (cursor + 1 < frames.length && frames[cursor + 1].at < until) cursor++
-    const { data } = PNG.sync.read(frames[cursor].png)
-    const palette = quantize(data, 256, { format: 'rgb444', oneBitAlpha: true })
-    gif.writeFrame(applyPalette(data, palette, 'rgb444'), width, height, { palette, delay: gap, repeat: 0 })
+    const png = frames[cursor].png
+    if (hold && hold.png.equals(png)) {
+      hold.delay += gap
+      continue
+    }
+    flush()
+    hold = { png, delay: gap }
   }
+  flush()
   gif.finish()
   writeFileSync(file, gif.bytes())
-  return { width, height, frames: count, bytes: gif.bytes().length }
+  return { width, height, frames: written, bytes: gif.bytes().length }
 }
 const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
@@ -82,27 +108,27 @@ try {
   }, [WIDTH, HEIGHT])
   await sleep(1200)
 
-  const take = async () => {
-    await sleep(1000)
+  // 应用只放行"脚本自己"的输入：点击、打字、按键都走底座里的函数
+  const panel = (name) => page.locator(`[data-testid="side-panel"][data-panel="${name}"]`)
+  const say = async (text) => {
     await click(page, input(page))
-    await input(page).pressSequentially('math.js 里的 add 函数有 bug，修好它', { delay: 30 })
-    await sleep(600)
-    await page.keyboard.press('Enter')
-    await waitStatus(page, '已完成', 60_000)
-    await sleep(2600)
+    await type(page, input(page), text)
+    await sleep(500)
+    await press(page, 'Enter')
   }
   const captured = await record(page, async () => {
-    await take()
+    await sleep(1000)
+    await say('math.js 里的 add 函数有 bug，修好它')
+    await waitStatus(page, '已完成', 60_000)
+    await sleep(2600)
     // 在 Review 里看它改了什么
-    await page.keyboard.press('Control+Shift+G')
+    await press(page, 'Control+Shift+G')
     await sleep(3000)
-    await page.locator('[data-testid="panel-close"]').click()
+    await press(page, 'Escape')
+    await gone(page, '[data-testid="side-panel"]')
     // 让它启动开发服务器并在内置浏览器里预览
-    await click(page, input(page))
-    await input(page).pressSequentially('启动开发服务器并预览页面', { delay: 34 })
-    await sleep(500)
-    await page.keyboard.press('Enter')
-    await page.locator('[data-testid="side-panel"][data-panel="browser"]').waitFor({ state: 'visible', timeout: 40_000 })
+    await say('启动开发服务器并预览页面')
+    await panel('browser').waitFor({ state: 'visible', timeout: 40_000 })
     await sleep(4200)
   })
   const gif = encodeGif(captured, join(docs, 'demo.gif'))
@@ -113,9 +139,10 @@ try {
   await app.evaluate(({ BrowserWindow }) => {
     for (const win of BrowserWindow.getAllWindows()) win.setContentSize(1268, 760)
   })
-  await page.keyboard.press('Control+T')
-  await page.keyboard.press('Control+Shift+G')
-  await page.locator('[data-testid="side-panel"][data-panel="review"]').waitFor({ state: 'visible' })
+  // 截图里只留 Review 面板：内置浏览器要是开着，先关掉
+  if ((await panel('browser').count()) > 0) await press(page, 'Control+T')
+  await press(page, 'Control+Shift+G')
+  await panel('review').waitFor({ state: 'visible' })
   await sleep(1200)
   for (const theme of ['dark', 'light', 'green', 'cyber', 'classic', 'aurora']) {
     await setTheme(page, theme)
