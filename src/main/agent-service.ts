@@ -161,6 +161,15 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
       execFile('git', ['diff', '--stat'], { cwd: ws }, (_e2, stat) => res(`改动文件:\n${status || '(无)'}\n统计:\n${stat || '(无)'}`))
     })
   }))
+  ipcMain.handle('settings:test', async () => {
+    const st = loadSettings()
+    try {
+      const r = await fetch(`${st.baseUrl}/models`, { headers: { Authorization: `Bearer ${st.apiKey}` } })
+      if (!r.ok) return { ok: false, message: `HTTP ${r.status}` }
+      const data = await r.json() as { data?: Array<{id:string}> }
+      return { ok: true, models: (data.data ?? []).map((m)=>m.id).slice(0, 50) }
+    } catch (e) { return { ok: false, message: e instanceof Error ? e.message : String(e) } }
+  })
   ipcMain.handle('chat:send', async (event, sessionId: string, text: string, image?: string) => {
     let history = histories.get(sessionId) ?? [{ role: 'system', content: SYSTEM_PROMPT }]
     const settings = loadSettings()
