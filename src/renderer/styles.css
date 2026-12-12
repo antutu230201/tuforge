@@ -38,3 +38,4 @@ button:disabled { opacity: 0.5; cursor: default; }
 .session-del { background: none; border: none; color: #777; padding: 2px 6px; }
 .session-del:hover { color: #ff7b72; }
 .meta { margin-top: 12px; font-size: 12px; color: #777; word-break: break-all; }
+.night-toggle{font-size:12px;color:#9aa;white-space:nowrap;display:flex;align-items:center;gap:4px}

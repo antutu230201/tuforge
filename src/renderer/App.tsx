@@ -31,6 +31,7 @@ declare global {
       getSettings: () => Promise<Settings>
       saveSettings: (s: Settings) => Promise<boolean>
       pickWorkspace: () => Promise<string>
+      importCcswitch: () => Promise<{baseUrl:string;apiKey:string;model:string;source:string}|null>
       sendChat: (sessionId: string, text: string) => Promise<boolean>
       resetChat: (sessionId: string) => Promise<boolean>
       respondApproval: (id: string, ok: boolean) => Promise<boolean>
@@ -67,6 +68,9 @@ export default function App(): React.JSX.Element {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [approval, setApproval] = useState<Approval | null>(null)
+  const [nightQueue, setNightQueue] = useState(false)
+  const [queued, setQueued] = useState<string | null>(null)
+  const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -114,9 +118,15 @@ export default function App(): React.JSX.Element {
     localStorage.setItem('tuforge-sessions', JSON.stringify(sessions))
   }, [items, sessions])
 
-  const send = async (): Promise<void> => {
-    if (!input.trim() || busy) return
-    const text = input
+  const send = async (override?: string): Promise<void> => {
+    if ((!input.trim() && !override) || busy) return
+    if (nightQueue && !override && !inDiscount()) {
+      setQueued(input)
+      setInput('')
+      setItems((prev) => [...prev, { kind: 'usage', text: '🌙 已排队：22:00 夜间折扣时段自动发送（百炼 5 折 / 千帆 2 折）' }])
+      return
+    }
+    const text = override ?? input
     setInput('')
     setBusy(true)
     setItems((prev) => [...prev, { kind: 'user', text }])
@@ -132,6 +142,14 @@ export default function App(): React.JSX.Element {
       setBusy(false)
     }
   }
+
+  useEffect(() => {
+    if (!queued) return
+    const t = setInterval(() => {
+      if (inDiscount()) { const q = queued; setQueued(null); void send(q) }
+    }, 30000)
+    return () => clearInterval(t)
+  })
 
   if (!settings) return <div className="layout"><div className="empty">加载中…</div></div>
 
@@ -209,6 +227,11 @@ export default function App(): React.JSX.Element {
                 }}>选择…</button>
               </span>
             </label>
+            <button onClick={async () => {
+              const got = await window.tuforge.importCcswitch()
+              if (got) setSettings({ ...settings, preset: 'custom', baseUrl: got.baseUrl || settings.baseUrl, apiKey: got.apiKey || settings.apiKey, model: got.model || settings.model })
+              else alert('没找到 cc-switch / Claude Code / Codex 配置')
+            }}>从 cc-switch 导入</button>
             <button className="primary" onClick={async () => {
               await window.tuforge.saveSettings(settings)
               setShowSettings(false)
@@ -256,7 +279,11 @@ export default function App(): React.JSX.Element {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && send()}
           />
-          <button className="primary" onClick={send} disabled={busy}>发送</button>
+          <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
+            <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> 🌙夜间排队
+          </label>
+          {queued && <button onClick={() => setQueued(null)}>取消排队</button>}
+          <button className="primary" onClick={() => send()} disabled={busy}>发送</button>
         </div>
       </main>
     </div>
