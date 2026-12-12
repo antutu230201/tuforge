@@ -54,18 +54,51 @@ async function record(page, run) {
   }
   return { frames, started }
 }
+/**
+ * 把一帧 RGBA 像素缩到 targetWidth 宽（等比）。
+ * setDeviceMetricsOverride 在有些机器上压不住物理像素（屏幕缩放 1.3625 时截出来是 1363×873），
+ * 所以编码前自己缩一遍，GIF 尺寸才真的按 WIDTH 走。简单双线性，界面截图够用。
+ */
+function scaleFrame(data, width, height, targetWidth) {
+  if (width <= targetWidth) return { data, width, height }
+  const targetHeight = Math.round((height * targetWidth) / width)
+  const out = new Uint8Array(targetWidth * targetHeight * 4)
+  const xRatio = width / targetWidth
+  const yRatio = height / targetHeight
+  for (let y = 0; y < targetHeight; y++) {
+    const srcY = Math.min(height - 1, (y + 0.5) * yRatio - 0.5)
+    const y0 = Math.max(0, Math.floor(srcY))
+    const y1 = Math.min(height - 1, y0 + 1)
+    const fy = srcY - y0
+    for (let x = 0; x < targetWidth; x++) {
+      const srcX = Math.min(width - 1, (x + 0.5) * xRatio - 0.5)
+      const x0 = Math.max(0, Math.floor(srcX))
+      const x1 = Math.min(width - 1, x0 + 1)
+      const fx = srcX - x0
+      const at = (y * targetWidth + x) * 4
+      for (let c = 0; c < 4; c++) {
+        const top = data[(y0 * width + x0) * 4 + c] * (1 - fx) + data[(y0 * width + x1) * 4 + c] * fx
+        const bottom = data[(y1 * width + x0) * 4 + c] * (1 - fx) + data[(y1 * width + x1) * 4 + c] * fx
+        out[at + c] = Math.round(top * (1 - fy) + bottom * fy)
+      }
+    }
+  }
+  return { data: out, width: targetWidth, height: targetHeight }
+}
 function encodeGif({ frames, started }, file) {
   if (frames.length === 0) throw new Error('一帧都没录到')
   const gap = 1000 / FPS
   const count = Math.ceil((frames.at(-1).at - started) / gap)
-  const { width, height } = PNG.sync.read(frames[0].png)
+  const first = PNG.sync.read(frames[0].png)
+  const { width, height } = scaleFrame(first.data, first.width, first.height, WIDTH)
   const gif = GIFEncoder()
   // 画面没变的几格并进上一帧的停留时间：静止的时候不用一帧一帧地重复，GIF 小很多
   let written = 0
   let hold = null
   const flush = () => {
     if (!hold) return
-    const { data } = PNG.sync.read(hold.png)
+    const png = PNG.sync.read(hold.png)
+    const { data } = scaleFrame(png.data, png.width, png.height, WIDTH)
     const palette = quantize(data, 256, { format: 'rgb444', oneBitAlpha: true })
     gif.writeFrame(applyPalette(data, palette, 'rgb444'), width, height, { palette, delay: hold.delay, repeat: 0 })
     written += 1
@@ -144,6 +177,11 @@ try {
   if ((await panel('browser').count()) > 0) await press(page, 'Control+T')
   await press(page, 'Control+Shift+G')
   await panel('review').waitFor({ state: 'visible' })
+  // 对话滚到底再截：停在中间时半截用户气泡贴着顶栏，首图看起来像透字
+  await page.evaluate(() => {
+    const scroller = document.querySelector('.chat-scroll')
+    if (scroller) scroller.scrollTop = scroller.scrollHeight
+  })
   await sleep(1200)
   for (const theme of ['dark', 'light', 'green', 'cyber', 'classic', 'aurora']) {
     await setTheme(page, theme)
