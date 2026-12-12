@@ -413,6 +413,7 @@ export default function App(): React.JSX.Element {
             rows={1}
             value={input}
             placeholder="描述任务…（/clear /plan /test /review /doc /commit，@ 引用文件）"
+            onPaste={(e)=>{const f=[...e.clipboardData.files].find((x)=>x.type.startsWith('image/'));if(f){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}}}
             onChange={async (e) => { const v=e.target.value; setInput(v); const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey) return
@@ -437,7 +438,7 @@ export default function App(): React.JSX.Element {
             rec.onresult = (e) => setInput((v)=>v+e.results[0][0].transcript)
             rec.start()
           }}><Mic size={17}/></button>
-          {image && <span className="attach-chip">🖼 已附图 <button onClick={()=>setImage(null)}><X size={12}/></button></span>}
+          {image && <span className="attach-chip"><img src={image} alt="附件预览" className="attach-thumb" /> <button onClick={()=>setImage(null)}><X size={12}/></button></span>}
           <label className="night-toggle" title="先出计划确认再执行"><input type="checkbox" checked={planMode} onChange={(e)=>setPlanMode(e.target.checked)} /> 计划模式</label>
           <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
             <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队

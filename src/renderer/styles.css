@@ -180,3 +180,4 @@ button:active{transform:scale(.97)}
 .diff-add{background:rgba(46,160,67,.18);color:#3fb950}
 .diff-del{background:rgba(248,81,73,.15);color:#f85149}
 .diff-hunk{color:#58a6ff}
+.attach-thumb{width:44px;height:44px;object-fit:cover;border-radius:8px;vertical-align:middle}
