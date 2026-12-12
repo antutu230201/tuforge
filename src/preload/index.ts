@@ -6,10 +6,12 @@ const api = {
     ipcRenderer.invoke('settings:save', s),
   importCcswitch: (): Promise<Record<string,string>|null> => ipcRenderer.invoke('settings:import-ccswitch'),
   pickWorkspace: (): Promise<string> => ipcRenderer.invoke('workspace:pick'),
-  sendChat: (sessionId: string, text: string): Promise<boolean> =>
-    ipcRenderer.invoke('chat:send', sessionId, text),
+  sendChat: (sessionId: string, text: string, image?: string): Promise<boolean> =>
+    ipcRenderer.invoke('chat:send', sessionId, text, image),
   stopChat: (): Promise<boolean> => ipcRenderer.invoke('chat:stop'),
   listFiles: (): Promise<string[]> => ipcRenderer.invoke('workspace:files'),
+  runTerminal: (cmd: string): Promise<string> => ipcRenderer.invoke('terminal:run', cmd),
+  gitPanel: (): Promise<string> => ipcRenderer.invoke('git:panel'),
   resetChat: (sessionId: string): Promise<boolean> => ipcRenderer.invoke('chat:reset', sessionId),
   respondApproval: (id: string, ok: boolean): Promise<boolean> =>
     ipcRenderer.invoke('approval:respond', id, ok),
