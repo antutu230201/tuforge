@@ -105,6 +105,8 @@ export default function App(): React.JSX.Element {
   const [queued, setQueued] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [files, setFiles] = useState<string[] | null>(null)
+  const [atFiles, setAtFiles] = useState<string[]>([])
+  const [planMode, setPlanMode] = useState(false)
   const [panel, setPanel] = useState<'terminal'|'git'|null>(null)
   const [panelOut, setPanelOut] = useState('')
   const [termCmd, setTermCmd] = useState('')
@@ -168,7 +170,7 @@ export default function App(): React.JSX.Element {
       setItems((prev) => [...prev, { kind: 'usage', text: '🌙 已排队：22:00 夜间折扣时段自动发送（百炼 5 折 / 千帆 2 折）' }])
       return
     }
-    const text = override ?? input
+    const text = (planMode ? '【计划模式】先用 update_plan 列出完整计划并说明，只做只读调查，不要修改文件或执行写操作，等我确认后再执行。任务：' : '') + (override ?? input)
     setInput('')
     setBusy(true)
     setItems((prev) => [...prev, { kind: 'user', text }])
@@ -395,6 +397,7 @@ export default function App(): React.JSX.Element {
             {files.length===0 ? <div className="meta">未选择工作区或目录为空</div> : files.map((f)=>(<div key={f} className="file-item" onClick={()=>setInput((v)=>v+' @'+f)}>{f}</div>))}
           </div>
         )}
+        {atFiles.length>0 && <div className="at-menu">{atFiles.map((f)=>(<div key={f} className="file-item" onClick={()=>{setInput((v)=>v.replace(/@[\w./-]*$/,'@'+f+' '));setAtFiles([])}}>@{f}</div>))}</div>}
         <div className="composer-wrap"><div className="composer"
           onDragOver={(e)=>e.preventDefault()}
           onDrop={(e)=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('image/')){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}else setInput((v)=>v+' @'+f.name)}}>
@@ -402,7 +405,7 @@ export default function App(): React.JSX.Element {
             rows={1}
             value={input}
             placeholder="描述任务…（/clear 清空 /plan 列计划 /test 跑测试）"
-            onChange={(e) => setInput(e.target.value)}
+            onChange={async (e) => { const v=e.target.value; setInput(v); const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey) return
               e.preventDefault()
@@ -424,6 +427,7 @@ export default function App(): React.JSX.Element {
             rec.start()
           }}><Mic size={17}/></button>
           {image && <span className="attach-chip">🖼 已附图 <button onClick={()=>setImage(null)}><X size={12}/></button></span>}
+          <label className="night-toggle" title="先出计划确认再执行"><input type="checkbox" checked={planMode} onChange={(e)=>setPlanMode(e.target.checked)} /> 计划模式</label>
           <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
             <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队
           </label>
