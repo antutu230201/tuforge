@@ -1,10 +1,10 @@
-import { exec, execFile } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { readdir, readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import type { Dirent } from 'node:fs'
 import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path'
 import type { Tool } from '../types'
 import { isLocalUrl } from '../../shared/local-url'
-import { killTree } from '../background'
+import { killTree, spawnShell } from '../background'
 import type { BackgroundTasks } from '../background'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
@@ -247,20 +247,16 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         const timeout = Math.min(Number(args.timeout_ms ?? 60_000), 300_000)
         return new Promise((resolvePromise, reject) => {
           let timedOut = false
-          // exec 把整条命令交给系统 shell，命令里的引号原样保留
-          const child = exec(
-            command,
-            { cwd: workspace, maxBuffer: 10 * 1024 * 1024, encoding: 'utf8', windowsHide: true },
-            (err, stdout, stderr) => {
-              clearTimeout(timer)
-              signal?.removeEventListener('abort', onAbort)
-              const out = truncate([stdout, stderr].filter(Boolean).join('\n'))
-              if (!err) resolvePromise(out || '(无输出，执行成功)')
-              else if (signal?.aborted) reject(new Error(`命令已被用户停止。输出:\n${out || '(没有输出)'}`))
-              else if (timedOut) reject(new Error(`命令超时被终止（上限 ${Math.round(timeout / 1000)} 秒）。输出:\n${out || '(没有输出)'}`))
-              else reject(new Error(`退出码非零（${err.code ?? '未知'}）。${out ? `输出:\n${out}` : '命令没有任何输出。'}`))
-            }
-          )
+          // 必须用 spawnShell 而不是 exec：exec 起的 shell 不是进程组组长，
+          // POSIX 下 killTree 的 process.kill(-pid) 会失败、只能杀掉 shell 本身，
+          // 它启动的 node 等子进程变孤儿还占着输出管道，回调要等子进程自己跑完才触发。
+          // spawnShell 在 POSIX 下 detached 成独立进程组，整组能一起结束。
+          const child = spawnShell(command, { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'] })
+          const MAX_BUFFER = 10 * 1024 * 1024
+          let stdout = ''
+          let stderr = ''
+          child.stdout.on('data', (chunk: Buffer) => { if (stdout.length < MAX_BUFFER) stdout += chunk.toString('utf8') })
+          child.stderr.on('data', (chunk: Buffer) => { if (stderr.length < MAX_BUFFER) stderr += chunk.toString('utf8') })
           // 超时和停止都连同子进程树一起结束：只杀 shell 的话，它启动的 node 等进程会变成孤儿继续占着端口
           const onKill = (): void => killTree(child.pid)
           const timer = setTimeout(() => {
@@ -269,6 +265,21 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           }, timeout)
           const onAbort = (): void => onKill()
           signal?.addEventListener('abort', onAbort, { once: true })
+          if (signal?.aborted) onKill()
+          child.on('error', (err) => {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
+            reject(new Error(`命令启动失败：${err.message}`))
+          })
+          child.on('close', (code) => {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
+            const out = truncate([stdout, stderr].filter(Boolean).join('\n'))
+            if (signal?.aborted) reject(new Error(`命令已被用户停止。输出:\n${out || '(没有输出)'}`))
+            else if (timedOut) reject(new Error(`命令超时被终止（上限 ${Math.round(timeout / 1000)} 秒）。输出:\n${out || '(没有输出)'}`))
+            else if (code === 0) resolvePromise(out || '(无输出，执行成功)')
+            else reject(new Error(`退出码非零（${code ?? '未知'}）。${out ? `输出:\n${out}` : '命令没有任何输出。'}`))
+          })
         })
       }
     },
