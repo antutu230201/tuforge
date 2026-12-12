@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { runAgent } from '../agent/loop'
@@ -9,6 +9,7 @@ import { OpenAICompatProvider, PRESETS } from '../agent/providers/openai-compat'
 import type { Message, ToolCall } from '../agent/types'
 
 export interface Settings {
+  permissionMode?: string
   preset: string
   baseUrl: string
   apiKey: string
@@ -57,6 +58,7 @@ function loadHistories(): Map<string, Message[]> {
 export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
   const histories = loadHistories()
   const pendingApprovals = new Map<string, (ok: boolean) => void>()
+  let currentAbort: AbortController | null = null
   const saveHistories = (): void => {
     writeFileSync(sessionsPath(), JSON.stringify(Object.fromEntries(histories)))
   }
@@ -126,18 +128,39 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     return true
   })
 
+  ipcMain.handle('chat:stop', () => { currentAbort?.abort(); return true })
+  ipcMain.handle('workspace:files', () => {
+    const ws = loadSettings().workspace
+    if (!ws || !existsSync(ws)) return []
+    const out: string[] = []
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 3 || out.length > 300) return
+      for (const name of readdirSync(dir)) {
+        if (['node_modules','.git','out','dist','release'].includes(name)) continue
+        const full = join(dir, name)
+        try {
+          if (statSync(full).isDirectory()) { out.push(full.slice(ws.length+1)+'/'); walk(full, depth+1) }
+          else out.push(full.slice(ws.length+1))
+        } catch { /* 跳过 */ }
+      }
+    }
+    walk(ws, 0)
+    return out
+  })
   ipcMain.handle('chat:send', async (event, sessionId: string, text: string) => {
     let history = histories.get(sessionId) ?? [{ role: 'system', content: SYSTEM_PROMPT }]
     const settings = loadSettings()
     if (!settings.apiKey) throw new Error('请先在设置里填 API Key')
     if (!settings.workspace) throw new Error('请先选择工作区目录')
 
+    currentAbort = new AbortController()
     const provider = new OpenAICompatProvider({
       id: settings.preset,
       baseUrl: settings.baseUrl,
       apiKey: settings.apiKey,
       model: settings.model
     })
+    provider.signal = currentAbort.signal
 
     if (history.length === 1) {
       history[0] = { role: 'system', content: SYSTEM_PROMPT + (await loadProjectMemory(settings.workspace)) }
@@ -151,7 +174,7 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
           provider,
           tools: createTools(settings.workspace),
           maxSteps: 30,
-          approve: (call: ToolCall) =>
+          approve: (call: ToolCall) => settings.permissionMode === 'auto' ? Promise.resolve(true) :
             new Promise<boolean>((resolvePromise) => {
               pendingApprovals.set(call.id, resolvePromise)
               send({ type: 'approval-request', id: call.id, name: call.name, args: call.arguments })
