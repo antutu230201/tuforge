@@ -1,5 +1,9 @@
 # TuForge
 
+[![CI](https://github.com/antutu230201/tuforge/actions/workflows/ci.yml/badge.svg)](https://github.com/antutu230201/tuforge/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/antutu230201/tuforge)](https://github.com/antutu230201/tuforge/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 
 ![TuForge 界面](docs/screenshot.png)
 
