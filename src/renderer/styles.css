@@ -84,3 +84,38 @@ button:disabled{opacity:.45;cursor:default}
 .meta{display:flex;align-items:center;gap:6px}
 .msg.tool{display:flex;align-items:center;gap:7px}
 .send-btn{border-radius:50%!important;width:38px;height:38px;padding:0!important;display:grid;place-items:center;flex:0 0 38px}
+.onboard-mask{position:fixed;inset:0;background:rgba(20,18,16,.55);backdrop-filter:blur(6px);display:grid;place-items:center;z-index:50}
+.onboard-card{width:min(480px,92vw);background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:36px 36px 28px;box-shadow:0 30px 80px rgba(0,0,0,.45);display:flex;flex-direction:column;gap:16px;animation:onboard-in .25s ease}
+@keyframes onboard-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.onboard-logo{display:flex;justify-content:center}
+.onboard-logo .logo-mark{width:52px;height:52px;border-radius:15px;font-size:26px}
+.onboard-card h2{text-align:center;font-size:23px;font-weight:650}
+.onboard-desc{color:var(--muted);font-size:14.5px;line-height:1.65;text-align:center}
+.onboard-feats{display:flex;flex-direction:column;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:16px;padding:16px 18px;font-size:14px}
+.onboard-feats div{display:flex;gap:10px;align-items:center}
+.onboard-feats svg{color:var(--accent);flex:0 0 auto}
+.onboard-options{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.onboard-option{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px;border-radius:14px;background:var(--panel2);border:1.5px solid var(--line);font-size:14.5px}
+.onboard-option.selected{border-color:var(--accent);color:var(--accent);font-weight:600}
+.onboard-field{display:flex;align-items:center;gap:10px;background:var(--panel2);border:1px solid var(--line);border-radius:13px;padding:12px 14px;color:var(--muted)}
+.onboard-field input{flex:1;background:transparent;border:none;outline:none;color:var(--text);font-size:14.5px}
+.onboard-import{background:transparent;border:1px dashed var(--line);color:var(--muted);border-radius:13px;padding:11px}
+.onboard-import:hover{color:var(--accent);border-color:var(--accent)}
+.onboard-theme{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.onboard-dots{display:flex;gap:7px;justify-content:center;margin-top:4px}
+.dot{width:7px;height:7px;border-radius:99px;background:var(--line);transition:.2s}
+.dot.active{width:22px;background:var(--accent)}
+.onboard-actions{display:flex;justify-content:space-between;gap:10px}
+.onboard-actions button{display:inline-flex;align-items:center;gap:5px;padding:11px 20px;border-radius:13px}
+/* 个性主题（参考 WorkBuddy 外观卡片） */
+:root[data-theme="green"]{--bg:#f2f6ee;--panel:#e6efe0;--panel2:#ffffff;--line:#d3e0c8;--text:#243020;--muted:#6b7a63;--accent:#5b8c5a;--accent2:#477347;--user:#e2edda;--blue:#3f7a6a}
+:root[data-theme="cyber"]{--bg:#17122b;--panel:#120e22;--panel2:#221a3f;--line:#372a5e;--text:#efeaff;--muted:#a99fd1;--accent:#a855f7;--accent2:#9333ea;--user:#2c2150;--blue:#67e8f9}
+:root[data-theme="classic"]{--bg:#f4f8fc;--panel:#e8f0f8;--panel2:#ffffff;--line:#cfdfef;--text:#1c2b3a;--muted:#68809a;--accent:#2b7cd3;--accent2:#1f66b3;--user:#dcecf9;--blue:#2b7cd3}
+:root[data-theme="green"] .session-item,:root[data-theme="classic"] .session-item{color:#3d4a3a}
+:root[data-theme="green"] .session-item.active{background:#d8e8cd;color:#243020}
+:root[data-theme="classic"] .session-item.active{background:#d3e5f5;color:#1c2b3a}
+:root[data-theme="cyber"] .session-item.active{background:#2c2150}
+.theme-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.theme-card{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px;border-radius:14px;background:var(--panel2);border:1.5px solid var(--line);font-size:13px;color:var(--text)}
+.theme-card.selected{border-color:var(--accent);color:var(--accent);font-weight:600}
+.theme-swatch{width:44px;height:30px;border-radius:8px;border:1px solid var(--line)}

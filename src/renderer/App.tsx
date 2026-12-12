@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar } from 'lucide-react'
+import { Plus, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
 
 interface Settings {
   preset: string
@@ -48,6 +48,15 @@ const PRESET_OPTIONS = [
   { id: 'custom', label: '自定义', baseUrl: '', model: '' }
 ]
 
+const THEMES = [
+  { id: 'light', label: '浅色', swatch: 'linear-gradient(135deg,#faf9f5 55%,#c2613f 55%)' },
+  { id: 'dark', label: '深色', swatch: 'linear-gradient(135deg,#262624 55%,#d97757 55%)' },
+  { id: 'system', label: '跟随系统', swatch: 'linear-gradient(90deg,#faf9f5 50%,#262624 50%)' },
+  { id: 'green', label: '护眼绿', swatch: 'linear-gradient(135deg,#eef4ea 55%,#5b8c5a 55%)' },
+  { id: 'cyber', label: '赛博紫', swatch: 'linear-gradient(135deg,#17122b 55%,#a855f7 55%)' },
+  { id: 'classic', label: '经典蓝', swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' }
+]
+
 export default function App(): React.JSX.Element {
   const [settings, setSettings] = useState<Settings | null>(null)
   const [showSettings, setShowSettings] = useState(false)
@@ -70,8 +79,19 @@ export default function App(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [approval, setApproval] = useState<Approval | null>(null)
   const [nightQueue, setNightQueue] = useState(false)
-  const [theme, setTheme] = useState<'dark'|'light'>(() => (localStorage.getItem('tuforge-theme') as 'dark'|'light') || 'dark')
-  useEffect(() => { document.documentElement.dataset.theme = theme; localStorage.setItem('tuforge-theme', theme) }, [theme])
+  const [onboardStep, setOnboardStep] = useState(() => localStorage.getItem('tuforge-onboarded') ? -1 : 0)
+  const [theme, setTheme] = useState<string>(() => localStorage.getItem('tuforge-theme') || 'dark')
+  useEffect(() => {
+    const apply = (): void => {
+      document.documentElement.dataset.theme = theme === 'system'
+        ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+        : theme
+    }
+    apply(); localStorage.setItem('tuforge-theme', theme)
+    const mq = window.matchMedia('(prefers-color-scheme: light)')
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [theme])
   const [queued, setQueued] = useState<string | null>(null)
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
@@ -204,7 +224,7 @@ export default function App(): React.JSX.Element {
         </div>
         <div className="sidebar-foot">
           <button className="foot-btn" onClick={() => setShowSettings(!showSettings)}><Settings size={16}/> 设置</button>
-          <button className="foot-btn icon-only" title={theme==='dark'?'切换白天':'切换夜间'} onClick={() => setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}</button>
+          <button className="foot-btn icon-only" title="切换白天/夜间" onClick={() => setTheme(theme==='dark'?'light':'dark')}>{theme==='light'?<Moon size={16}/>:<Sun size={16}/>}</button>
         </div>
       </aside>
       <main className="main">
@@ -242,6 +262,17 @@ export default function App(): React.JSX.Element {
               if (got) setSettings({ ...settings, preset: 'custom', baseUrl: got.baseUrl || settings.baseUrl, apiKey: got.apiKey || settings.apiKey, model: got.model || settings.model })
               else alert('没找到 cc-switch / Claude Code / Codex 配置')
             }}>从 cc-switch 导入</button>
+
+            <label>外观主题
+              <span className="theme-grid">
+                {THEMES.map((t) => (
+                  <button key={t.id} type="button" className={`theme-card ${theme===t.id?'selected':''}`} onClick={() => setTheme(t.id)}>
+                    <span className="theme-swatch" style={{background:t.swatch}} />
+                    {t.label}
+                  </button>
+                ))}
+              </span>
+            </label>
             <button className="primary" onClick={async () => {
               await window.tuforge.saveSettings(settings)
               setShowSettings(false)
@@ -301,6 +332,77 @@ export default function App(): React.JSX.Element {
           <button className="primary send-btn" onClick={() => send()} disabled={busy}><ArrowUp size={18}/></button>
         </div></div>
       </main>
+
+      {onboardStep >= 0 && settings && (
+        <div className="onboard-mask">
+          <div className="onboard-card">
+            <div className="onboard-logo"><span className="logo-mark">T</span></div>
+            {onboardStep === 0 && (<>
+              <h2>欢迎使用 TuForge</h2>
+              <p className="onboard-desc">为国内开发者和 Token Plan 优化的桌面编程 Agent。它能自己看代码、改代码、跑测试，改之前先征得你同意。</p>
+              <div className="onboard-feats">
+                <div><Hammer size={16}/> 8 个工具：读文件、搜索、改代码、跑命令、看 git</div>
+                <div><MoonStar size={16}/> 夜间折扣排队：22:00 自动发送，百炼 5 折 / 千帆 2 折</div>
+                <div><Sparkles size={16}/> 模型中立：百炼、DeepSeek、OpenCode Go 随便切</div>
+              </div>
+            </>)}
+            {onboardStep === 1 && (<>
+              <h2>选择服务商</h2>
+              <p className="onboard-desc">你平时用哪家的 Token Plan / API？之后随时能在设置里改。</p>
+              <div className="onboard-options">
+                {PRESET_OPTIONS.map((o) => (
+                  <button key={o.id} className={`onboard-option ${settings.preset===o.id?'selected':''}`}
+                    onClick={() => setSettings({ ...settings, preset: o.id, baseUrl: o.baseUrl || settings.baseUrl, model: o.model || settings.model })}>
+                    {o.label}{settings.preset===o.id && <Check size={16}/>}
+                  </button>
+                ))}
+              </div>
+            </>)}
+            {onboardStep === 2 && (<>
+              <h2>填 API Key</h2>
+              <p className="onboard-desc">Key 只存在你电脑本地，不会上传。已经在用 cc-switch 的话可以一键导入。</p>
+              <label className="onboard-field"><KeyRound size={15}/>
+                <input type="password" placeholder="sk-..." value={settings.apiKey} onChange={(e)=>setSettings({...settings,apiKey:e.target.value})} />
+              </label>
+              <label className="onboard-field"><Cpu size={15}/>
+                <input placeholder="模型名" value={settings.model} onChange={(e)=>setSettings({...settings,model:e.target.value})} />
+              </label>
+              <button className="onboard-import" onClick={async () => {
+                const got = await window.tuforge.importCcswitch()
+                if (got) setSettings({ ...settings, preset:'custom', baseUrl: got.baseUrl||settings.baseUrl, apiKey: got.apiKey||settings.apiKey, model: got.model||settings.model })
+                else alert('没找到 cc-switch / Claude Code / Codex 配置')
+              }}>从 cc-switch 导入</button>
+            </>)}
+            {onboardStep === 3 && (<>
+              <h2>选择工作区</h2>
+              <p className="onboard-desc">Agent 只在这个目录里干活，不会乱动你其他文件。</p>
+              <label className="onboard-field"><FolderOpen size={15}/>
+                <input placeholder="项目目录路径" value={settings.workspace} onChange={(e)=>setSettings({...settings,workspace:e.target.value})} />
+              </label>
+              <button className="onboard-import" onClick={async () => {
+                const dir = await window.tuforge.pickWorkspace()
+                if (dir) setSettings({ ...settings, workspace: dir })
+              }}>浏览选择…</button>
+              <div className="theme-grid">
+                {THEMES.map((t) => (
+                  <button key={t.id} className={`theme-card ${theme===t.id?'selected':''}`} onClick={()=>setTheme(t.id)}>
+                    <span className="theme-swatch" style={{background:t.swatch}} />{t.label}
+                  </button>
+                ))}
+              </div>
+            </>)}
+            <div className="onboard-dots">{[0,1,2,3].map((i)=>(<span key={i} className={i===onboardStep?'dot active':'dot'}/>))}</div>
+            <div className="onboard-actions">
+              {onboardStep > 0
+                ? <button onClick={()=>setOnboardStep(onboardStep-1)}><ChevronLeft size={16}/> 上一步</button>
+                : <button onClick={()=>{localStorage.setItem('tuforge-onboarded','1');setOnboardStep(-1)}}>跳过</button>}
+              {onboardStep < 3
+                ? <button className="primary" onClick={()=>setOnboardStep(onboardStep+1)}>下一步 <ChevronRight size={16}/></button>
+                : <button className="primary" onClick={async ()=>{await window.tuforge.saveSettings(settings);localStorage.setItem('tuforge-onboarded','1');setOnboardStep(-1)}}>开始使用</button>}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
