@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
+import { app, dialog, ipcMain, net, type BrowserWindow } from 'electron'
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
@@ -188,7 +188,7 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle('settings:test', async () => {
     const st = loadSettings()
     try {
-      const r = await fetch(`${st.baseUrl}/models`, { headers: { Authorization: `Bearer ${st.apiKey}` } })
+      const r = await net.fetch(`${st.baseUrl}/models`, { headers: { Authorization: `Bearer ${st.apiKey}` } })
       if (!r.ok) return { ok: false, message: `HTTP ${r.status}` }
       const data = await r.json() as { data?: Array<{id:string}> }
       return { ok: true, models: (data.data ?? []).map((m)=>m.id).slice(0, 50) }
@@ -205,7 +205,8 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
       id: settings.preset,
       baseUrl: settings.baseUrl,
       apiKey: settings.apiKey,
-      model: settings.model
+      model: settings.model,
+      fetchImpl: net.fetch as typeof fetch
     })
     provider.signal = currentAbort.signal
 
