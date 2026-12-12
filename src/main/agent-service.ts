@@ -1,6 +1,7 @@
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 import { runAgent } from '../agent/loop'
 import { loadProjectMemory } from '../agent/context'
 import { createTools } from '../agent/tools'
@@ -71,6 +72,38 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     if (!next.apiKey || next.apiKey === '••••••') merged.apiKey = current.apiKey
     writeFileSync(settingsPath(), JSON.stringify(merged, null, 2))
     return true
+  })
+
+  // 从 cc-switch / Claude Code / Codex 的现有配置导入服务商（只读本地文件）
+  ipcMain.handle('settings:import-ccswitch', () => {
+    const home = homedir()
+    const candidates = [
+      join(home, '.cc-switch', 'config.json'),
+      join(home, '.claude', 'settings.json'),
+      join(home, '.codex', 'auth.json')
+    ]
+    for (const file of candidates) {
+      try {
+        if (!existsSync(file)) continue
+        const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, any>
+        const env = raw.env ?? {}
+        const baseUrl = env.ANTHROPIC_BASE_URL || env.OPENAI_BASE_URL || raw.baseUrl || raw.base_url || ''
+        const apiKey = env.ANTHROPIC_AUTH_TOKEN || env.ANTHROPIC_API_KEY || env.OPENAI_API_KEY || raw.apiKey || raw.OPENAI_API_KEY || ''
+        const model = env.ANTHROPIC_MODEL || raw.model || ''
+        if (baseUrl || apiKey) return { baseUrl, apiKey, model, source: file }
+      } catch { /* 解析失败跳过 */ }
+    }
+    // Codex config.toml 兜底
+    try {
+      const toml = join(home, '.codex', 'config.toml')
+      if (existsSync(toml)) {
+        const text = readFileSync(toml, 'utf8')
+        const baseUrl = text.match(/base_url\s*=\s*"([^"]+)"/)?.[1] ?? ''
+        const model = text.match(/^model\s*=\s*"([^"]+)"/m)?.[1] ?? ''
+        if (baseUrl) return { baseUrl, apiKey: '', model, source: toml }
+      }
+    } catch { /* 忽略 */ }
+    return null
   })
 
   ipcMain.handle('workspace:pick', async () => {
