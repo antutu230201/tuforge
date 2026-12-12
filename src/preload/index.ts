@@ -1,0 +1,20 @@
+import { contextBridge, ipcRenderer } from 'electron'
+
+const api = {
+  getSettings: (): Promise<Record<string, string>> => ipcRenderer.invoke('settings:get'),
+  saveSettings: (s: Record<string, string>): Promise<boolean> =>
+    ipcRenderer.invoke('settings:save', s),
+  pickWorkspace: (): Promise<string> => ipcRenderer.invoke('workspace:pick'),
+  sendChat: (sessionId: string, text: string): Promise<boolean> =>
+    ipcRenderer.invoke('chat:send', sessionId, text),
+  resetChat: (sessionId: string): Promise<boolean> => ipcRenderer.invoke('chat:reset', sessionId),
+  respondApproval: (id: string, ok: boolean): Promise<boolean> =>
+    ipcRenderer.invoke('approval:respond', id, ok),
+  onChatEvent: (cb: (event: unknown) => void): void => {
+    ipcRenderer.on('chat:event', (_e, payload) => cb(payload))
+  }
+}
+
+contextBridge.exposeInMainWorld('tuforge', api)
+
+export type TuForgeApi = typeof api
