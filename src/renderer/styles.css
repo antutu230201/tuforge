@@ -301,3 +301,9 @@ button.primary:hover{background:var(--accent2)}
 .composer{width:min(768px,100%)}
 .workspace-bar{width:min(768px,100%)}
 .composer textarea{max-height:200px;overflow-y:auto}
+
+/* 排队追问 chips */
+.followup-queue{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:8px 24px 0}
+.followup-chip{display:inline-flex;align-items:center;gap:6px;max-width:min(768px,100%);background:var(--panel2);border:1px dashed var(--line);border-radius:999px;padding:6px 8px 6px 14px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.followup-chip button{border:none;background:none;color:var(--muted);padding:2px;display:grid;place-items:center;cursor:pointer}
+.followup-chip button:hover{color:var(--text)}

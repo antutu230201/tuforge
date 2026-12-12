@@ -111,6 +111,10 @@ export default function App(): React.JSX.Element {
     return () => mq.removeEventListener('change', apply)
   }, [theme])
   const [queued, setQueued] = useState<string | null>(null)
+  // 排队追问（借鉴 Codex/Claude Code）：任务运行中输入的消息先排队，当前轮结束自动发送
+  const [followUps, setFollowUps] = useState<{id:string;sessionId:string;text:string}[]>([])
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const resetInputHeight = (): void => { if (inputRef.current) inputRef.current.style.height = 'auto' }
   const [search, setSearch] = useState('')
   const [files, setFiles] = useState<string[] | null>(null)
   const [atFiles, setAtFiles] = useState<string[]>([])
@@ -174,7 +178,14 @@ export default function App(): React.JSX.Element {
   }, [items, sessions])
 
   const send = async (override?: string): Promise<void> => {
-    if ((!input.trim() && !override) || busy) return
+    if (!input.trim() && !override) return
+    if (busy && !override) {
+      // 运行中不吞消息：排队，当前轮结束（usage/error/停止）后自动发送
+      setFollowUps((prev) => [...prev, { id: crypto.randomUUID(), sessionId: activeId, text: input.trim() }])
+      setInput(''); resetInputHeight()
+      return
+    }
+    if (busy) return
     if (nightQueue && !override && !inDiscount()) {
       setQueued(input)
       setInput('')
@@ -182,7 +193,7 @@ export default function App(): React.JSX.Element {
       return
     }
     const text = (planMode ? '【计划模式】先用 update_plan 列出完整计划并说明，只做只读调查，不要修改文件或执行写操作，等我确认后再执行。任务：' : '') + (override ?? input)
-    setInput('')
+    setInput(''); resetInputHeight()
     setBusy(true); startRef.current=Date.now(); setElapsed(0)
     setItems((prev) => [...prev, { kind: 'user', text }])
     try {
@@ -206,6 +217,13 @@ export default function App(): React.JSX.Element {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  useEffect(() => {
+    if (busy || !followUps.length || followUps[0].sessionId !== activeId) return
+    const next = followUps[0]
+    setFollowUps((prev) => prev.slice(1))
+    void send(next.text)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy, followUps, activeId])
   useEffect(() => {
     if (!queued) return
     const t = setInterval(() => {
@@ -329,7 +347,7 @@ export default function App(): React.JSX.Element {
               </span>
             </label>
             {(()=>{try{const rec=JSON.parse(localStorage.getItem('tuforge-usage')||'{}') as Record<string,number>;const days=Object.entries(rec).sort().slice(-7);if(!days.length)return null;return <div className="meta">近 7 天用量：{days.map(([d,n])=>`${d.slice(5)} ${n.toLocaleString()}`).join(' · ')} tokens</div>}catch{return null}})()}
-            <div className="meta">TuForge v0.3.0 · 开源桌面编程 Agent · MIT
+            <div className="meta">TuForge v0.3.6 · 开源桌面编程 Agent · MIT
               <button style={{marginLeft:10}} onClick={async ()=>{
                 try{const r=await fetch('https://api.github.com/repos/antutu230201/tuforge/releases/latest');if(r.status===404){alert('暂无正式 Release，当前已是最新开发版');return}const d=await r.json() as {tag_name:string};alert('最新版本：'+d.tag_name)}catch{alert('检查更新失败，请看网络')}
               }}>检查更新</button>
@@ -406,13 +424,15 @@ export default function App(): React.JSX.Element {
           </div>
         )}
         {atFiles.length>0 && <div className="at-menu">{atFiles.map((f)=>(<div key={f} className="file-item" onClick={()=>{setInput((v)=>v.replace(/@[\w./-]*$/,'@'+f+' '));setAtFiles([])}}>@{f}</div>))}</div>}
+        {followUps.filter((f)=>f.sessionId===activeId).length>0 && <div className="followup-queue">{followUps.filter((f)=>f.sessionId===activeId).map((f,i)=>(<span key={f.id} className="followup-chip" title={f.text}>排队 {i+1}：{f.text.slice(0,40)}<button title="取消这条排队" onClick={()=>setFollowUps((prev)=>prev.filter((x)=>x.id!==f.id))}><X size={12}/></button></span>))}</div>}
         <div className="composer-wrap"><div className="composer"
           onDragOver={(e)=>e.preventDefault()}
           onDrop={(e)=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('image/')){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}else setInput((v)=>v+' @'+f.name)}}>
           <textarea
+            ref={inputRef}
             rows={1}
             value={input}
-            placeholder="描述任务，@ 引用文件，/ 查看命令"
+            placeholder={busy ? '任务运行中，输入可排队追问，结束后自动发送' : '描述任务，@ 引用文件，/ 查看命令'}
             onPaste={(e)=>{const f=[...e.clipboardData.files].find((x)=>x.type.startsWith('image/'));if(f){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}}}
             onChange={async (e) => { const v=e.target.value; setInput(v); e.target.style.height='auto'; e.target.style.height=Math.min(e.target.scrollHeight,200)+'px'; const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {
@@ -452,6 +472,7 @@ export default function App(): React.JSX.Element {
           {queued && <button className="toggle-pill on" onClick={() => setQueued(null)}>取消排队</button>}
           <button className="toggle-pill" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>{settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}</button>
           <select className="model-select" title="切换模型" value={settings.preset} onChange={async (e)=>{const pr=PRESET_OPTIONS.find((o)=>o.id===e.target.value)!;const next={...settings,preset:pr.id,baseUrl:pr.baseUrl||settings.baseUrl,model:pr.model||settings.model};setSettings(next);await window.tuforge.saveSettings(next)}}>{PRESET_OPTIONS.map((o)=><option key={o.id} value={o.id}>{o.label} · {o.model||settings.model}</option>)}</select>
+          {busy && input.trim() && <button className="primary send-btn" title="排队发送（当前轮结束后自动发）" onClick={() => send()}><ArrowUp size={18}/></button>}
           {busy
             ? <button className="primary send-btn stop" title="停止生成" onClick={async ()=>{await window.tuforge.stopChat();setBusy(false)}}><Square size={15}/></button>
             : <button className="primary send-btn" onClick={() => send()}><ArrowUp size={18}/></button>}
