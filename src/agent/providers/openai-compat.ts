@@ -6,6 +6,7 @@ export interface ProviderConfig {
   baseUrl: string
   apiKey: string
   model: string
+  fetchImpl?: typeof fetch
 }
 
 export interface Usage {
@@ -52,7 +53,7 @@ export class OpenAICompatProvider implements ModelProvider {
     let lastErr: unknown
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        res = await fetch(`${this.config.baseUrl}/chat/completions`, {
+        res = await (this.config.fetchImpl ?? fetch)(`${this.config.baseUrl}/chat/completions`, {
       signal: this.signal,
       method: 'POST',
       headers: {
@@ -76,7 +77,7 @@ export class OpenAICompatProvider implements ModelProvider {
       } catch (e) { lastErr = e; if (this.signal?.aborted) throw e }
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
     }
-    if (!res) throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
+    if (!res) throw new Error('连不上模型服务，请检查网络、接口地址和 API Key（' + (lastErr instanceof Error ? lastErr.message : String(lastErr)) + '）')
 
     if (!res.ok) {
       const text = await res.text()
