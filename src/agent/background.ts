@@ -59,13 +59,18 @@ export function killTree(pid: number | undefined): void {
   if (isWin) {
     execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => { /* 进程可能已退出 */ })
   } else {
-    try {
-      process.kill(-pid, 'SIGTERM')
-    } catch {
+    const send = (signal: NodeJS.Signals): void => {
       try {
-        process.kill(pid, 'SIGTERM')
-      } catch { /* 已退出 */ }
+        process.kill(-pid, signal)
+      } catch {
+        try {
+          process.kill(pid, signal)
+        } catch { /* 已退出 */ }
+      }
     }
+    send('SIGTERM')
+    // 有些进程忽略 SIGTERM（或 shell 死了子进程还占着管道），2 秒后强制结束整组
+    setTimeout(() => send('SIGKILL'), 2000).unref()
   }
 }
 
