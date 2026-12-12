@@ -225,7 +225,7 @@ export default function App(): React.JSX.Element {
               className={`session-item ${x.id === activeId ? 'active' : ''}`}
               onClick={() => setActiveId(x.id)}
             >
-              <span className="session-title">{x.title}</span>
+              <span className="session-title" title="双击重命名" onDoubleClick={(e)=>{e.stopPropagation();const t=prompt('会话名称',x.title);if(t)setSessions((prev)=>prev.map((y)=>y.id===x.id?{...y,title:t}:y))}}>{x.title}</span>
               <button
                 className="session-del"
                 onClick={(e) => {
@@ -350,7 +350,7 @@ export default function App(): React.JSX.Element {
               <button title="复制" onClick={()=>navigator.clipboard.writeText(item.text)}><Copy size={13}/></button>
               <button title="重新回答" onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}><RotateCcw size={13}/></button>
             </span> : null}
-            {item.kind==='tool' ? <><Wrench size={13}/> {item.text.replace('🔧 ','')}</> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
+            {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
           ))}
           {busy && <div className="msg tool">思考中…</div>}
           <div ref={bottomRef} />
