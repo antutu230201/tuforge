@@ -254,6 +254,7 @@ export default function App(): React.JSX.Element {
             </div>
           ))}
           <div className="meta"><FolderOpen size={13}/> {settings.workspace || '未选择工作区'}</div>
+          {(()=>{try{const rec=JSON.parse(localStorage.getItem('tuforge-workspaces')||'[]') as string[];return rec.filter((w)=>w!==settings.workspace).slice(0,5).map((w)=>(<div key={w} className="file-item" title={w} onClick={async ()=>{const next={...settings,workspace:w};setSettings(next);await window.tuforge.saveSettings(next)}}>↪ {w.split(/[\\/]/).pop()}</div>))}catch{return null}})()}
           <div className="meta"><Cpu size={13}/> {settings.model}</div>
           <div className="meta">上下文约 {Math.min(100,Math.round(items.reduce((a,x)=>a+x.text.length,0)/2/600))}%</div>
           <div className="ctx-bar"><span style={{width:Math.min(100,Math.round(items.reduce((a,x)=>a+x.text.length,0)/2/600))+'%'}} /></div>
@@ -337,6 +338,7 @@ export default function App(): React.JSX.Element {
             </div>
             <button className="primary" onClick={async () => {
               await window.tuforge.saveSettings(settings)
+              try{if(settings.workspace){const rec=JSON.parse(localStorage.getItem('tuforge-workspaces')||'[]') as string[];localStorage.setItem('tuforge-workspaces',JSON.stringify([settings.workspace,...rec.filter((w)=>w!==settings.workspace)].slice(0,8)))}}catch{}
               setShowSettings(false)
             }}>保存设置</button>
           </div>
@@ -394,7 +396,7 @@ export default function App(): React.JSX.Element {
                 <button onClick={async ()=>{setPanelOut('运行中…');setPanelOut(await window.tuforge.runTerminal(termCmd))}}>运行</button>
               </div>
             )}
-            <pre className="panel-pre">{panelOut || '（无输出）'}</pre>
+            <pre className="panel-pre">{(panelOut || '（无输出）').split('\n').map((l,i)=>(<div key={i} className={l.startsWith('+')&&!l.startsWith('+++')?'diff-add':l.startsWith('-')&&!l.startsWith('---')?'diff-del':l.startsWith('@@')?'diff-hunk':''}>{l||' '}</div>))}</pre>
           </div>
         )}
         {files && (

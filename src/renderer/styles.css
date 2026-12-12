@@ -177,3 +177,6 @@ button:active{transform:scale(.97)}
 .tool-details summary{cursor:pointer;display:flex;align-items:center;gap:7px;list-style:none}
 .tool-details pre{margin-top:8px;white-space:pre-wrap;word-break:break-all;font-size:12px;color:var(--muted)}
 .at-menu{max-width:780px;margin:0 auto 8px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:6px;box-shadow:0 8px 30px rgba(0,0,0,.18)}
+.diff-add{background:rgba(46,160,67,.18);color:#3fb950}
+.diff-del{background:rgba(248,81,73,.15);color:#f85149}
+.diff-hunk{color:#58a6ff}
