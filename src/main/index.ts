@@ -1,6 +1,7 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { registerAgentIpc } from './agent-service'
+import { autoUpdater } from 'electron-updater'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -38,6 +39,7 @@ function createWindow(): void {
 app.whenReady().then(() => {
   registerAgentIpc(() => mainWindow)
   createWindow()
+  if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {})
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
