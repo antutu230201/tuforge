@@ -124,7 +124,8 @@ try {
     // 在 Review 里看它改了什么
     await press(page, 'Control+Shift+G')
     await sleep(3000)
-    await press(page, 'Escape')
+    // 输入框里按 Esc 会被输入框自己吃掉（关菜单、拒绝审批用的）：关面板用同一个快捷键再按一次
+    await press(page, 'Control+Shift+G')
     await gone(page, '[data-testid="side-panel"]')
     // 让它启动开发服务器并在内置浏览器里预览
     await say('启动开发服务器并预览页面')
