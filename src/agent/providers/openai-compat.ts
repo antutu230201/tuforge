@@ -48,7 +48,11 @@ export class OpenAICompatProvider implements ModelProvider {
     tools: Tool[],
     onToken?: (text: string) => void
   ): Promise<Message> {
-    const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
+    let res: Response | undefined
+    let lastErr: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        res = await fetch(`${this.config.baseUrl}/chat/completions`, {
       signal: this.signal,
       method: 'POST',
       headers: {
@@ -66,7 +70,13 @@ export class OpenAICompatProvider implements ModelProvider {
         stream: Boolean(onToken),
         stream_options: onToken ? { include_usage: true } : undefined
       })
-    })
+        })
+        if (res.ok || res.status < 500) break
+        lastErr = new Error(`模型 API 错误 ${res.status}`)
+      } catch (e) { lastErr = e; if (this.signal?.aborted) throw e }
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+    }
+    if (!res) throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
 
     if (!res.ok) {
       const text = await res.text()
