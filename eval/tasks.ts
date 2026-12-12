@@ -52,5 +52,26 @@ export const TASKS: EvalTask[] = [
     },
     prompt: 'server.js 打印的端口是 undefined，找出并修好 bug。',
     check: 'node server.js | grep -q "localhost:3000"'
+  },
+  {
+    id: 'add-test',
+    name: '写测试',
+    files: { 'sum.js': 'function sum(a,b){return a+b}\nmodule.exports={sum}\n' },
+    prompt: '给 sum.js 写 test.js，用 node assert 测试 sum(1,2)===3 和 sum(-1,1)===0，能直接 node test.js 运行通过。',
+    check: 'node test.js'
+  },
+  {
+    id: 'refactor',
+    name: '提取函数',
+    files: { 'price.js': 'function total(items){let s=0;for(const i of items)s+=i.price*i.qty;return s*1.1}\nmodule.exports={total}\n' },
+    prompt: '重构 price.js：提取 TAX_RATE 常量 0.1 代替魔数 1.1，保持 total 行为不变。',
+    check: 'grep -q TAX_RATE price.js && node -e "const {total}=require(\'./price.js\'); if(Math.abs(total([{price:10,qty:2}])-22)>0.001) process.exit(1)"'
+  },
+  {
+    id: 'error-handle',
+    name: '加错误处理',
+    files: { 'div.js': 'function div(a,b){return a/b}\nmodule.exports={div}\n' },
+    prompt: '修改 div.js：b 为 0 时抛出 Error，消息包含 除数不能为零。',
+    check: 'node -e "const {div}=require(\'./div.js\'); try{div(1,0);process.exit(1)}catch(e){if(!String(e.message).includes(\'除数不能为零\'))process.exit(1)}"'
   }
 ]
