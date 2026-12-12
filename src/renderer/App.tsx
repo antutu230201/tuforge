@@ -42,6 +42,7 @@ declare global {
       stopChat: () => Promise<boolean>
       runTerminal: (cmd: string) => Promise<string>
       gitPanel: () => Promise<string>
+      restoreCheckpoint: () => Promise<string>
       testConnection: () => Promise<{ok:boolean;models?:string[];message?:string}>
       listFiles: () => Promise<string[]>
       resetChat: (sessionId: string) => Promise<boolean>
@@ -274,6 +275,7 @@ export default function App(): React.JSX.Element {
               const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='tuforge-chat.md';a.click()
             }}><Download size={14}/></button>
             <button className="chip-btn" title="终端" onClick={()=>setPanel(panel==='terminal'?null:'terminal')}><Terminal size={14}/></button>
+            <button className="chip-btn" title="回滚到最近检查点" onClick={async ()=>{if(confirm('把文件回滚到最近一次检查点？'))alert(await window.tuforge.restoreCheckpoint())}}>↩</button>
             <button className="chip-btn" title="Git 改动" onClick={async ()=>{setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
             <button className="chip-btn" title="文件树" onClick={async ()=>setFiles(files?null:await window.tuforge.listFiles())}><FolderTree size={14}/></button>
             <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
