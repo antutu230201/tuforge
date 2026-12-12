@@ -12,6 +12,7 @@ const api = {
   listFiles: (): Promise<string[]> => ipcRenderer.invoke('workspace:files'),
   runTerminal: (cmd: string): Promise<string> => ipcRenderer.invoke('terminal:run', cmd),
   gitPanel: (): Promise<string> => ipcRenderer.invoke('git:panel'),
+  restoreCheckpoint: (): Promise<string> => ipcRenderer.invoke('checkpoint:restore'),
   testConnection: (): Promise<{ok:boolean;models?:string[];message?:string}> => ipcRenderer.invoke('settings:test'),
   resetChat: (sessionId: string): Promise<boolean> => ipcRenderer.invoke('chat:reset', sessionId),
   respondApproval: (id: string, ok: boolean): Promise<boolean> =>
