@@ -36,6 +36,7 @@ export const PRESETS: Record<string, Omit<ProviderConfig, 'apiKey'>> = {
 export class OpenAICompatProvider implements ModelProvider {
   id: string
   lastUsage: Usage | null = null
+  signal?: AbortSignal
   totalUsage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
 
   constructor(private config: ProviderConfig) {
@@ -48,6 +49,7 @@ export class OpenAICompatProvider implements ModelProvider {
     onToken?: (text: string) => void
   ): Promise<Message> {
     const res = await fetch(`${this.config.baseUrl}/chat/completions`, {
+      signal: this.signal,
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
