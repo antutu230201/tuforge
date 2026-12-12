@@ -91,6 +91,9 @@ export default function App(): React.JSX.Element {
   }
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const startRef = useRef(0)
+  useEffect(()=>{ if(!busy) return; const t=setInterval(()=>setElapsed(Math.floor((Date.now()-startRef.current)/1000)),500); return ()=>clearInterval(t) },[busy])
   const [approval, setApproval] = useState<Approval | null>(null)
   const [nightQueue, setNightQueue] = useState(false)
   const [onboardStep, setOnboardStep] = useState(() => localStorage.getItem('tuforge-onboarded') ? -1 : 0)
@@ -157,7 +160,7 @@ export default function App(): React.JSX.Element {
       } else if (event.type === 'usage') {
         const u = event.usage as { totalTokens: number }
         try{const k='tuforge-usage';const day=new Date().toISOString().slice(0,10);const rec=JSON.parse(localStorage.getItem(k)||'{}') as Record<string,number>;rec[day]=(rec[day]||0)+u.totalTokens;localStorage.setItem(k,JSON.stringify(rec))}catch{}
-        setItems((prev) => [...prev, { kind: 'usage', text: `本次任务用量：${u.totalTokens} tokens · 约 ¥${(u.totalTokens*2.8/1_000_000).toFixed(4)}（按 DeepSeek 价估算，夜间折扣另计）` }])
+        setItems((prev) => [...prev, { kind: 'usage', text: `本次任务用量：${u.totalTokens} tokens · 耗时 ${Math.round((Date.now()-startRef.current)/1000)}s · 约 ¥${(u.totalTokens*2.8/1_000_000).toFixed(4)}（按 DeepSeek 价估算，夜间折扣另计）` }])
         setBusy(false)
       }
     })
@@ -178,7 +181,7 @@ export default function App(): React.JSX.Element {
     }
     const text = (planMode ? '【计划模式】先用 update_plan 列出完整计划并说明，只做只读调查，不要修改文件或执行写操作，等我确认后再执行。任务：' : '') + (override ?? input)
     setInput('')
-    setBusy(true)
+    setBusy(true); startRef.current=Date.now(); setElapsed(0)
     setItems((prev) => [...prev, { kind: 'user', text }])
     try {
       setSessions((prev) =>
@@ -365,7 +368,7 @@ export default function App(): React.JSX.Element {
             </span> : null}
             {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.kind==='error' ? <>{item.text} <button onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}>重试</button></> : item.text}</div>
           ))}
-          {busy && <div className="msg tool">思考中…</div>}
+          {busy && <div className="msg tool">思考中… {elapsed}s</div>}
           <div ref={bottomRef} />
         </div>
         {approval && (
