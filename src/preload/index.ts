@@ -26,6 +26,8 @@ export const api = {
   userDataPath: (): Promise<string> => call('app:user-data'),
   /** 在系统文件管理器里打开工作区或工作树目录 */
   revealPath: (path: string): Promise<boolean> => call('app:reveal', path),
+  /** 导出文件：主进程弹保存对话框写文件，返回保存路径；取消返回空串 */
+  exportFile: (filename: string, content: string): Promise<string> => call('app:export-file', filename, content),
 
   // ── 对话 ──
   /** 所有线程（按最近更新排序）。不含消息内容，历史在打开时按需加载 */
