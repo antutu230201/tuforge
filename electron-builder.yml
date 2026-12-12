@@ -16,3 +16,4 @@ linux:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+icon: build/icon.png
