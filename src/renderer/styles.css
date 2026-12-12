@@ -261,3 +261,20 @@ button.primary:hover{background:var(--accent2)}
 .approval pre{background:var(--panel)}
 :root[data-theme="light"] .session-item.active{background:#ececec!important;color:#0d0d0d!important}
 :root[data-theme="light"] .session-item:hover{background:#f0f0f0!important}
+
+/* Codex 一比一：侧栏分组 + 输入框工具栏 + 菜单 */
+.side-label{font-size:12px;color:var(--muted);padding:14px 10px 4px;font-weight:500}
+.plus-wrap{position:relative;display:inline-flex}
+.plus-menu{position:absolute;bottom:44px;left:0;min-width:210px;background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 12px 40px rgba(0,0,0,.35);display:flex;flex-direction:column;z-index:30}
+.plus-menu button{display:flex;align-items:center;gap:10px;background:transparent;border:none;color:var(--text);padding:9px 10px;border-radius:9px;font-size:14px;text-align:left}
+.plus-menu button:hover{background:var(--panel)}
+.toggle-pill{display:inline-flex;align-items:center;gap:5px;background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:6px 11px;font-size:12.5px}
+.toggle-pill:hover{color:var(--text)}
+.toggle-pill.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+.composer-model{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.send-btn{margin-left:0}
+.composer{gap:6px}
+.topbar{height:52px}
+.sidebar-foot{border-top:1px solid var(--line);padding-top:8px}
+.foot-btn{justify-content:flex-start}
+.session-item,.sidebar,.main,.composer{transition:none!important}

@@ -114,6 +114,7 @@ export default function App(): React.JSX.Element {
   const [files, setFiles] = useState<string[] | null>(null)
   const [atFiles, setAtFiles] = useState<string[]>([])
   const [planMode, setPlanMode] = useState(false)
+  const [showMenu, setShowMenu] = useState(false)
   const [panel, setPanel] = useState<'terminal'|'git'|'preview'|null>(null)
   const [previewName, setPreviewName] = useState('')
   const [panelOut, setPanelOut] = useState('')
@@ -229,6 +230,7 @@ export default function App(): React.JSX.Element {
           <Plus size={16}/> 新会话
         </button>
         <label className="search-box"><Search size={14}/><input placeholder="搜索会话" value={search} onChange={(e)=>setSearch(e.target.value)} /></label>
+        <div className="side-label">对话</div>
         <div className="session-list">
           {[...sessions].sort((a,b)=>Number(b.pinned||false)-Number(a.pinned||false)).filter((x)=>x.title.includes(search)).map((x) => (
             <div
@@ -279,14 +281,6 @@ export default function App(): React.JSX.Element {
             <button className="chip-btn" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>
               {settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}
             </button>
-            <button className="chip-btn" title="导出对话" onClick={()=>{
-              const md = items.map((x)=>`## ${x.kind}\n\n${x.text}`).join('\n\n')
-              const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='tuforge-chat.md';a.click()
-            }}><Download size={14}/></button>
-            <button className="chip-btn" title="终端" onClick={()=>{setFiles(null);setPanel(panel==='terminal'?null:'terminal')}}><Terminal size={14}/></button>
-            <button className="chip-btn" title="回滚到最近检查点" onClick={async ()=>{if(confirm('把文件回滚到最近一次检查点？'))alert(await window.tuforge.restoreCheckpoint())}}>↩</button>
-            <button className="chip-btn" title="Git 改动" onClick={async ()=>{setFiles(null);setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
-            <button className="chip-btn" title="文件树" onClick={async ()=>{setPanel(null);setFiles(files?null:await window.tuforge.listFiles())}}><FolderTree size={14}/></button>
             <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
           </span>
         </header>
@@ -437,6 +431,14 @@ export default function App(): React.JSX.Element {
               send()
             }}
           />
+          <span className="plus-wrap"><button className="icon-btn plus-btn" title="更多功能" onClick={()=>setShowMenu(!showMenu)}><Plus size={19}/></button>
+          {showMenu && <span className="plus-menu">
+            <button onClick={async ()=>{setShowMenu(false);setPanel(null);setFiles(files?null:await window.tuforge.listFiles())}}><FolderTree size={15}/> 工作区文件</button>
+            <button onClick={async ()=>{setShowMenu(false);setFiles(null);setPanel('git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={15}/> Git 改动</button>
+            <button onClick={()=>{setShowMenu(false);setFiles(null);setPanel('terminal')}}><Terminal size={15}/> 终端</button>
+            <button onClick={async ()=>{setShowMenu(false);if(confirm('把文件回滚到最近一次检查点？'))alert(await window.tuforge.restoreCheckpoint())}}><RotateCcw size={15}/> 回滚检查点</button>
+            <button onClick={()=>{setShowMenu(false);const md=items.map((x)=>`## ${x.kind}\n\n${x.text}`).join('\n\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='tuforge-chat.md';a.click()}}><Download size={15}/> 导出对话</button>
+          </span>}</span>
           <label className="icon-btn" title="添加图片附件">
             <Paperclip size={17}/>
             <input type="file" accept="image/*" hidden onChange={(e)=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}} />
@@ -449,11 +451,10 @@ export default function App(): React.JSX.Element {
             rec.start()
           }}><Mic size={17}/></button>
           {image && <span className="attach-chip"><img src={image} alt="附件预览" className="attach-thumb" /> <button onClick={()=>setImage(null)}><X size={12}/></button></span>}
-          <label className="night-toggle" title="先出计划确认再执行"><input type="checkbox" checked={planMode} onChange={(e)=>setPlanMode(e.target.checked)} /> 计划模式</label>
-          <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
-            <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队
-          </label>
-          {queued && <button onClick={() => setQueued(null)}>取消排队</button>}
+          <button className={`toggle-pill ${planMode?'on':''}`} title="先出计划确认再执行" onClick={()=>setPlanMode(!planMode)}>计划模式</button>
+          <button className={`toggle-pill ${nightQueue?'on':''}`} title="非折扣时段先排队，22:00 自动发送" onClick={()=>setNightQueue(!nightQueue)}><MoonStar size={13}/> 夜间排队</button>
+          {queued && <button className="toggle-pill on" onClick={() => setQueued(null)}>取消排队</button>}
+          <span className="composer-model">{settings.model}</span>
           {busy
             ? <button className="primary send-btn stop" title="停止生成" onClick={async ()=>{await window.tuforge.stopChat();setBusy(false)}}><Square size={15}/></button>
             : <button className="primary send-btn" onClick={() => send()}><ArrowUp size={18}/></button>}
