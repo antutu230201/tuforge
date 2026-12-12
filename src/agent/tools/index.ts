@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { join, resolve, relative, sep } from 'node:path'
 import type { Tool } from '../types'
 
@@ -43,8 +44,28 @@ function git(workspace: string, args: string[]): Promise<string> {
   })
 }
 
+async function checkpoint(workspace: string, abs: string): Promise<void> {
+  try {
+    const rel = relative(resolve(workspace), abs)
+    const dest = join(workspace, '.tuforge-checkpoints', new Date().toISOString().replace(/[:.]/g, '-'), rel)
+    await mkdir(dirname(dest), { recursive: true })
+    await copyFile(abs, dest)
+  } catch { /* 新文件无备份 */ }
+}
+
 export function createTools(workspace: string): Tool[] {
   return [
+    {
+      name: 'update_plan',
+      description: '更新任务计划清单。复杂任务先列计划，每完成一步更新状态。',
+      parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { title: { type: 'string' }, status: { type: 'string', enum: ['pending','doing','done'] } } } } }, required: ['steps'] },
+      requiresApproval: false,
+      execute: async (args) => {
+        const steps = args.steps as Array<{title:string;status:string}>
+        const icon = { pending: '⬜', doing: '🔄', done: '✅' } as Record<string,string>
+        return '计划更新:\n' + steps.map((x)=>`${icon[x.status]??'⬜'} ${x.title}`).join('\n')
+      }
+    },
     {
       name: 'list_files',
       description: '列出工作区文件（递归，自动跳过 node_modules/.git 等）。先用它了解项目结构。',
@@ -125,6 +146,7 @@ export function createTools(workspace: string): Tool[] {
         const count = content.split(oldText).length - 1
         if (count === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
         if (count > 1) throw new Error(`old_text 出现 ${count} 次不唯一，请提供更多上下文`)
+        await checkpoint(workspace, abs)
         await writeFile(abs, content.replace(oldText, String(args.new_text)), 'utf8')
         return `已编辑 ${args.path}`
       }
@@ -140,6 +162,7 @@ export function createTools(workspace: string): Tool[] {
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
+        await checkpoint(workspace, abs)
         await writeFile(abs, String(args.content), 'utf8')
         return `已写入 ${args.path}（${String(args.content).length} 字符）`
       }
