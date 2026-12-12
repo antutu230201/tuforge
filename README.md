@@ -71,3 +71,10 @@ TUORGE_BASE_URL=... TUORGE_API_KEY=... TUORGE_MODEL=... npx tsx eval/run.ts
 
 - cc-switch 配置导入：设置里一键读取 cc-switch / Claude Code / Codex 现有配置
 - 🌙 夜间折扣排队：勾选后非折扣时段任务排队，22:00 自动发送（百炼 5 折 / 千帆 2 折）
+
+## 功能一览
+- 桌面编程 Agent：8+ 工具（读/搜/改/写/命令/git/计划/子 agent），审批 + diff 预览，检查点自动备份
+- MCP 插件：`~/.tuforge/mcp.json` 或项目 `.tuforge/mcp.json`；Skills：`.tuforge/skills/*/SKILL.md`
+- 国内 Token Plan 优化：cc-switch 导入、夜间折扣排队、成本估算
+- 界面：7 主题（浅色/深色/跟随系统/护眼绿/赛博紫/经典蓝/炫彩极光）、首次引导、Markdown+代码高亮
+- 终端/Git/文件树面板、图片附件、语音输入、会话搜索、导出对话、斜杠命令
