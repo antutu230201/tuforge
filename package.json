@@ -35,5 +35,5 @@
     "dist:mac": "electron-vite build && electron-builder --mac",
     "test": "node --import tsx test/tools.test.mjs"
   },
-  "version": "0.3.2"
+  "version": "0.3.3"
 }
