@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { marked } from 'marked'
-import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
+import { Plus, Square, Search, FolderTree, ShieldCheck, ShieldAlert, Terminal, GitBranch, Mic, Paperclip, Settings, Sun, Moon, ArrowUp, FolderOpen, Cpu, Wrench, X, Sparkles, MoonStar, KeyRound, Check, ChevronRight, ChevronLeft, Hammer } from 'lucide-react'
 
 interface Settings {
   permissionMode?: string
@@ -35,8 +35,10 @@ declare global {
       saveSettings: (s: Settings) => Promise<boolean>
       pickWorkspace: () => Promise<string>
       importCcswitch: () => Promise<{baseUrl:string;apiKey:string;model:string;source:string}|null>
-      sendChat: (sessionId: string, text: string) => Promise<boolean>
+      sendChat: (sessionId: string, text: string, image?: string) => Promise<boolean>
       stopChat: () => Promise<boolean>
+      runTerminal: (cmd: string) => Promise<string>
+      gitPanel: () => Promise<string>
       listFiles: () => Promise<string[]>
       resetChat: (sessionId: string) => Promise<boolean>
       respondApproval: (id: string, ok: boolean) => Promise<boolean>
@@ -100,6 +102,10 @@ export default function App(): React.JSX.Element {
   const [queued, setQueued] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [files, setFiles] = useState<string[] | null>(null)
+  const [panel, setPanel] = useState<'terminal'|'git'|null>(null)
+  const [panelOut, setPanelOut] = useState('')
+  const [termCmd, setTermCmd] = useState('')
+  const [image, setImage] = useState<string | null>(null)
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -137,7 +143,7 @@ export default function App(): React.JSX.Element {
         setBusy(false)
       } else if (event.type === 'usage') {
         const u = event.usage as { totalTokens: number }
-        setItems((prev) => [...prev, { kind: 'usage', text: `本次任务用量：${u.totalTokens} tokens` }])
+        setItems((prev) => [...prev, { kind: 'usage', text: `本次任务用量：${u.totalTokens} tokens · 约 ¥${(u.totalTokens*2.8/1_000_000).toFixed(4)}（按 DeepSeek 价估算，夜间折扣另计）` }])
         setBusy(false)
       }
     })
@@ -166,7 +172,7 @@ export default function App(): React.JSX.Element {
           x.id === activeId && x.title === '新会话' ? { ...x, title: text.slice(0, 24) } : x
         )
       )
-      await window.tuforge.sendChat(activeId, text)
+      await window.tuforge.sendChat(activeId, text, image ?? undefined); setImage(null)
     } catch (err) {
       setItems((prev) => [...prev, { kind: 'error', text: err instanceof Error ? err.message : String(err) }])
       setBusy(false)
@@ -250,6 +256,8 @@ export default function App(): React.JSX.Element {
             <button className="chip-btn" title="权限模式" onClick={async ()=>{const next={...settings,permissionMode:settings.permissionMode==='auto'?'ask':'auto'};setSettings(next);await window.tuforge.saveSettings(next)}}>
               {settings.permissionMode==='auto'?<><ShieldAlert size={13}/> 自动执行</>:<><ShieldCheck size={13}/> 逐个审批</>}
             </button>
+            <button className="chip-btn" title="终端" onClick={()=>setPanel(panel==='terminal'?null:'terminal')}><Terminal size={14}/></button>
+            <button className="chip-btn" title="Git 改动" onClick={async ()=>{setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
             <button className="chip-btn" title="文件树" onClick={async ()=>setFiles(files?null:await window.tuforge.listFiles())}><FolderTree size={14}/></button>
             <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
           </span>
@@ -340,6 +348,19 @@ export default function App(): React.JSX.Element {
             </span>
           </div>
         )}
+        {panel && (
+          <div className="file-panel">
+            <div className="file-panel-head">{panel==='terminal'?'终端':'Git 改动'}<button onClick={()=>setPanel(null)}><X size={14}/></button></div>
+            {panel==='terminal' && (
+              <div className="row" style={{marginBottom:10}}>
+                <input className="term-input" placeholder="在工作区执行命令，如 npm test" value={termCmd} onChange={(e)=>setTermCmd(e.target.value)}
+                  onKeyDown={async (e)=>{if(e.key==='Enter'){setPanelOut('运行中…');setPanelOut(await window.tuforge.runTerminal(termCmd))}}} />
+                <button onClick={async ()=>{setPanelOut('运行中…');setPanelOut(await window.tuforge.runTerminal(termCmd))}}>运行</button>
+              </div>
+            )}
+            <pre className="panel-pre">{panelOut || '（无输出）'}</pre>
+          </div>
+        )}
         {files && (
           <div className="file-panel">
             <div className="file-panel-head">工作区文件（{files.length}）<button onClick={()=>setFiles(null)}><X size={14}/></button></div>
@@ -353,6 +374,18 @@ export default function App(): React.JSX.Element {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && send()}
           />
+          <label className="icon-btn" title="添加图片附件">
+            <Paperclip size={17}/>
+            <input type="file" accept="image/*" hidden onChange={(e)=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}} />
+          </label>
+          <button className="icon-btn" title="语音输入" onClick={()=>{
+            const SR = (window as unknown as {webkitSpeechRecognition?: new()=>{lang:string;onresult:(e:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void;start:()=>void}}).webkitSpeechRecognition
+            if (!SR) { alert('当前环境不支持语音输入'); return }
+            const rec = new SR(); rec.lang='zh-CN'
+            rec.onresult = (e) => setInput((v)=>v+e.results[0][0].transcript)
+            rec.start()
+          }}><Mic size={17}/></button>
+          {image && <span className="attach-chip">🖼 已附图 <button onClick={()=>setImage(null)}><X size={12}/></button></span>}
           <label className="night-toggle" title="非折扣时段先排队，22:00 自动发送">
             <input type="checkbox" checked={nightQueue} onChange={(e) => setNightQueue(e.target.checked)} /> <MoonStar size={14}/> 夜间排队
           </label>

@@ -158,3 +158,9 @@ button:active{transform:scale(.97)}
 .md h1,.md h2,.md h3{margin:14px 0 8px}
 .md table{border-collapse:collapse;margin:10px 0}.md td,.md th{border:1px solid var(--line);padding:6px 10px}
 .md blockquote{border-left:3px solid var(--accent);padding-left:12px;color:var(--muted);margin:10px 0}
+.icon-btn{display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:var(--muted);cursor:pointer;background:transparent;border:none;flex:0 0 36px}
+.icon-btn:hover{background:var(--panel);color:var(--text)}
+.attach-chip{font-size:12px;color:var(--accent);display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.attach-chip button{padding:2px 5px;border:none;background:none;color:var(--muted)}
+.term-input{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;color:var(--text);outline:none;font-family:ui-monospace,Consolas,monospace}
+.panel-pre{white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.6;font-family:ui-monospace,Consolas,monospace;color:var(--text)}
