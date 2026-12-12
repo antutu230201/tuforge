@@ -57,6 +57,7 @@ const PRESET_OPTIONS = [
   { id: 'bailian', label: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-1017' },
   { id: 'deepseek', label: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { id: 'opencode-go', label: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' },
+  { id: 'xfyun', label: '讯飞星辰', baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2', model: 'spark-x2.6' },
   { id: 'tokenrhythm', label: 'TokenRhythm', baseUrl: 'https://tokenrhythm.studio/v1', model: 'xing4.1-preview' },
   { id: 'custom', label: '自定义', baseUrl: '', model: '' }
 ]
@@ -413,7 +414,7 @@ export default function App(): React.JSX.Element {
             value={input}
             placeholder="描述任务，@ 引用文件，/ 查看命令"
             onPaste={(e)=>{const f=[...e.clipboardData.files].find((x)=>x.type.startsWith('image/'));if(f){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}}}
-            onChange={async (e) => { const v=e.target.value; setInput(v); const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
+            onChange={async (e) => { const v=e.target.value; setInput(v); e.target.style.height='auto'; e.target.style.height=Math.min(e.target.scrollHeight,200)+'px'; const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey) return
               e.preventDefault()
