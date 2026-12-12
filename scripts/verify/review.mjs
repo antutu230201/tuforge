@@ -171,7 +171,12 @@ export default async function review() {
       await click(page, page.locator('[data-testid="review-commit"]'))
       await afterAction('已提交')
       assert.equal(git(ws, ['log', '-1', '--format=%s']), 'feat: 修复加法并调整注释')
-      assert.match(await page.locator('[data-testid="review-commits"] .review-commit-row').first().innerText(), /feat: 修复加法并调整注释/)
+      // 提示是提交一完成就冒出来的，列表要等面板重新拉完才更新：等这次提交出现在第一行
+      await page.locator('[data-testid="review-commits"] .review-commit-row').first().filter({ hasText: 'feat: 修复加法并调整注释' })
+        .waitFor({ state: 'visible', timeout: 15_000 }).catch(async () => {
+          const seen = (await page.locator('[data-testid="review-commits"] .review-commit-row').allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').slice(0, 60))
+          assert.fail(`提交列表的第一行不是这次的提交。看到的是：${seen.join(' ｜ ') || '列表是空的'}`)
+        })
       assert.equal(git(ws, ['rev-list', '--count', 'HEAD']).trim(), '3', '演示仓库原有 2 个提交，加上这次')
       // 本地分支没有上游、也不是工作树：如实说明没有可比的基点
       await scope('branch')

@@ -8,10 +8,12 @@ import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { GIFEncoder, applyPalette, quantize } from 'gifenc'
 import { closeApp, input, makeDemoWorkspace, openApp, projectRoot, see, setTheme, waitStatus } from './lib/ui.mjs'
 
-const { PNG } = createRequire(import.meta.url)('pngjs')
+// gifenc 和 pngjs 都是 CommonJS 包，在 Node 里不能按命名导入，用 require 取
+const requirePkg = createRequire(import.meta.url)
+const { GIFEncoder, applyPalette, quantize } = requirePkg('gifenc')
+const { PNG } = requirePkg('pngjs')
 
 // 画面小一点、帧率低一点：GIF 才不至于太大（README 里的图最好控制在几 MB 以内）
 const WIDTH = 1000

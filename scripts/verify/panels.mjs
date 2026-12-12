@@ -155,7 +155,13 @@ export default async function panels() {
         await pressOn(page, page.locator('[data-testid="browser-address"]'), 'Enter')
         await (await guest('localhost:5173/old')).locator('h1').waitFor({ state: 'visible' })
         await send(page, '再预览一次页面')
-        await until(page, () => /^http:\/\/localhost:5173\/?$/.test(document.querySelector('[data-testid="browser-address"]')?.value ?? ''), undefined, 20_000)
+        const landed = await until(page, () => /^http:\/\/localhost:5173\/?$/.test(document.querySelector('[data-testid="browser-address"]')?.value ?? ''), undefined, 20_000)
+          .then(() => true, () => false)
+        if (!landed) {
+          const view = await page.locator('webview').evaluate((el) => ({ src: el.getAttribute('src'), url: el.getURL() })).catch((err) => String(err))
+          const error = (await page.locator('[data-testid="browser-error"]').allInnerTexts()).join(' ｜ ')
+          assert.fail(`Agent 再次打开预览之后没跳过去：地址栏=${await page.locator('[data-testid="browser-address"]').inputValue()}；网页=${JSON.stringify(view)}；出错提示=${error.replace(/\s+/g, ' ') || '无'}；过程=${(await page.evaluate(() => window.__browserDebug ?? [])).join(' → ')}`)
+        }
         await page.locator('[data-testid="browser-error"]').waitFor({ state: 'detached', timeout: 10_000 })
         await shot(page, 'panels-05-再次预览')
       })
