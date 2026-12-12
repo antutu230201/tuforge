@@ -65,8 +65,8 @@ MIT
 TUFORGE_BASE_URL=... TUFORGE_API_KEY=... TUFORGE_MODEL=... npx tsx eval/run.ts
 ```
 
-实测记录（2026-12-12）：Qwen2.5-3B-Instruct（免费 Colab T4 自托管）通过 2/5，
-总用量 41,396 tokens。3B 小模型工具调用不稳定，换大模型预期显著提升——
+实测记录（2026-12-12）：Qwen2.5-3B-Instruct（免费 Colab T4 自托管）两轮分别为 2/5（41,396 tokens）与 1/5（58,577 tokens），
+小模型波动明显。3B 小模型工具调用不稳定，换大模型预期显著提升——
 评估集的价值正是把这种差距量化出来。
 
 - cc-switch 配置导入：设置里一键读取 cc-switch / Claude Code / Codex 现有配置
