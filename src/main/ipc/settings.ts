@@ -1,8 +1,9 @@
 // 设置、工作区选择、版本之类的 IPC
 import { app, dialog, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { basename, join, resolve, sep } from 'node:path'
 import type { Settings } from '../../shared/types'
 import { MOCK_ID } from '../../agent/providers/mock'
 import { loadSettings, publicSettings, saveSettings } from '../store'
@@ -75,6 +76,26 @@ export function registerSettingsIpc(ctx: AppContext): void {
   })
 
   handle(trusted, 'app:version', () => app.getVersion())
+
+  /**
+   * 导出文件（对话导出为 Markdown）。
+   * 不走渲染层的 blob 下载：中文文件名在 Linux 的 Electron 里会丢，存下来叫 "download"。
+   * 主进程弹保存对话框，用户选哪存哪；取消返回空串。
+   */
+  handle(trusted, 'app:export-file', async (filename: string, content: string) => {
+    const name = basename(requireString(filename, '文件名')).replace(/[\\/:*?"<>|]/g, '_') || 'tuforge-任务.md'
+    const text = requireString(content, '文件内容')
+    if (text.length > 10 * 1024 * 1024) throw new Error('导出内容太大了')
+    const win = ctx.getWindow()
+    const options: Electron.SaveDialogOptions = {
+      defaultPath: join(app.getPath('downloads'), name),
+      filters: [{ name: 'Markdown', extensions: ['md'] }]
+    }
+    const result = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options)
+    if (result.canceled || !result.filePath) return ''
+    await writeFile(result.filePath, text, 'utf8')
+    return result.filePath
+  })
 
   /** 应用数据目录：设置、对话记录、成本账本、工作树都在这里。界面上给用户看看，方便备份 */
   handle(trusted, 'app:user-data', () => app.getPath('userData'))
