@@ -15,7 +15,7 @@ export interface ToolResult {
 
 export interface Message {
   role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string
+  content: string | Array<{ type: string; text?: string; image_url?: { url: string } }>
   toolCalls?: ToolCall[]
   toolResult?: ToolResult
 }
