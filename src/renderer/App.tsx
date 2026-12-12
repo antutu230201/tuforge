@@ -62,9 +62,9 @@ const PRESET_OPTIONS = [
 ]
 
 const THEMES = [
-  { id: 'light', label: '浅色', swatch: 'linear-gradient(135deg,#faf9f5 55%,#c2613f 55%)' },
-  { id: 'dark', label: '深色', swatch: 'linear-gradient(135deg,#262624 55%,#d97757 55%)' },
-  { id: 'system', label: '跟随系统', swatch: 'linear-gradient(90deg,#faf9f5 50%,#262624 50%)' },
+  { id: 'light', label: '浅色', swatch: 'linear-gradient(135deg,#ffffff 55%,#0d0d0d 55%)' },
+  { id: 'dark', label: '深色', swatch: 'linear-gradient(135deg,#212121 55%,#ececec 55%)' },
+  { id: 'system', label: '跟随系统', swatch: 'linear-gradient(90deg,#ffffff 50%,#212121 50%)' },
   { id: 'green', label: '护眼绿', swatch: 'linear-gradient(135deg,#eef4ea 55%,#5b8c5a 55%)' },
   { id: 'cyber', label: '赛博紫', swatch: 'linear-gradient(135deg,#17122b 55%,#a855f7 55%)' },
   { id: 'classic', label: '经典蓝', swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' },
@@ -283,10 +283,10 @@ export default function App(): React.JSX.Element {
               const md = items.map((x)=>`## ${x.kind}\n\n${x.text}`).join('\n\n')
               const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([md],{type:'text/markdown'}));a.download='tuforge-chat.md';a.click()
             }}><Download size={14}/></button>
-            <button className="chip-btn" title="终端" onClick={()=>setPanel(panel==='terminal'?null:'terminal')}><Terminal size={14}/></button>
+            <button className="chip-btn" title="终端" onClick={()=>{setFiles(null);setPanel(panel==='terminal'?null:'terminal')}}><Terminal size={14}/></button>
             <button className="chip-btn" title="回滚到最近检查点" onClick={async ()=>{if(confirm('把文件回滚到最近一次检查点？'))alert(await window.tuforge.restoreCheckpoint())}}>↩</button>
-            <button className="chip-btn" title="Git 改动" onClick={async ()=>{setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
-            <button className="chip-btn" title="文件树" onClick={async ()=>setFiles(files?null:await window.tuforge.listFiles())}><FolderTree size={14}/></button>
+            <button className="chip-btn" title="Git 改动" onClick={async ()=>{setFiles(null);setPanel(panel==='git'?null:'git');setPanelOut(await window.tuforge.gitPanel())}}><GitBranch size={14}/></button>
+            <button className="chip-btn" title="文件树" onClick={async ()=>{setPanel(null);setFiles(files?null:await window.tuforge.listFiles())}}><FolderTree size={14}/></button>
             <span className="model-chip"><Sparkles size={13}/> {settings.model}</span>
           </span>
         </header>

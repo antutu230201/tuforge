@@ -229,3 +229,35 @@ button.primary:hover{background:var(--accent2)}
 .session-item .session-del{position:absolute;right:6px;top:50%;transform:translateY(-50%)}
 .session-item .session-del:first-child{right:32px}
 .session-title{padding-right:52px}
+
+/* 逐页点击修复 */
+.main:has(.settings) .chat,.main:has(.settings) .composer-wrap,.main:has(.settings) .file-panel{display:none}
+.settings{flex:1;overflow-y:auto;background:transparent;border:none;padding:28px 24px 40px}
+.settings>*{max-width:640px}
+.settings input,.settings select{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.settings button{background:var(--panel2);border:1px solid var(--line);border-radius:10px}
+.settings button.primary{background:var(--text);color:var(--bg)}
+.settings input[type=range]{accent-color:var(--text);padding:0}
+.theme-card{background:transparent}
+.theme-card.selected{border-color:var(--text)}
+.file-panel-head{align-items:center}
+.file-panel-head button{background:transparent;border:none;color:var(--muted);width:28px;height:28px;display:grid;place-items:center;border-radius:7px;padding:0}
+.file-panel-head button:hover{background:var(--panel2);color:var(--text)}
+:root[data-theme="light"] .session-item{color:#0d0d0d}
+:root[data-theme="light"] .session-item:hover{background:#ececec}
+:root[data-theme="light"] .session-item.active{background:#ececec;color:#0d0d0d}
+:root[data-theme="light"] .new-chat{background:transparent}
+:root[data-theme="light"] button{background:transparent}
+:root[data-theme="light"] .settings button{background:#f4f4f4}
+:root[data-theme="light"] .composer{background:#ffffff;border:1px solid #0000001a;box-shadow:0 4px 24px rgba(0,0,0,.08)}
+:root[data-theme="light"] .chip{background:#ffffff}
+.onboard-card{animation:none;background:var(--bg)}
+.onboard-mask{background:rgba(0,0,0,.45)}
+.onboard-feats,.onboard-option,.onboard-field{background:var(--panel2)}
+.onboard-option.selected{border-color:var(--text);color:var(--text)}
+.onboard-feats svg{color:var(--muted)}
+.dot.active{background:var(--text)}
+.approval{background:var(--panel2);border:1px solid var(--line)}
+.approval pre{background:var(--panel)}
+:root[data-theme="light"] .session-item.active{background:#ececec!important;color:#0d0d0d!important}
+:root[data-theme="light"] .session-item:hover{background:#f0f0f0!important}
