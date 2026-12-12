@@ -156,7 +156,7 @@ export default function App(): React.JSX.Element {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <div className="logo">TuForge</div>
+        <div className="logo"><span className="logo-mark">T</span>TuForge</div>
         <button
           className="new-chat"
           onClick={() => {
@@ -241,8 +241,13 @@ export default function App(): React.JSX.Element {
         <div className="chat">
           {items.length === 0 && (
             <div className="empty">
-              <h1>TuForge</h1>
+              <h1>今天想做点什么？</h1>
               <p>选好工作区，填好 API Key，然后描述任务</p>
+              <div className="chips">
+                {['看看这个项目是做什么的','帮我修一个 bug','给代码加测试','解释这段代码'].map((t) => (
+                  <button key={t} className="chip" onClick={() => setInput(t)}>{t}</button>
+                ))}
+              </div>
             </div>
           )}
           {items.map((item, i) => (
@@ -272,7 +277,7 @@ export default function App(): React.JSX.Element {
             </span>
           </div>
         )}
-        <div className="composer">
+        <div className="composer-wrap"><div className="composer">
           <input
             value={input}
             placeholder="描述你想让 agent 做的事…"
@@ -284,7 +289,7 @@ export default function App(): React.JSX.Element {
           </label>
           {queued && <button onClick={() => setQueued(null)}>取消排队</button>}
           <button className="primary" onClick={() => send()} disabled={busy}>发送</button>
-        </div>
+        </div></div>
       </main>
     </div>
   )
