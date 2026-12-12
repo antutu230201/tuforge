@@ -1,5 +1,5 @@
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { runAgent } from '../agent/loop'
@@ -161,6 +161,17 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
       execFile('git', ['diff', '--stat'], { cwd: ws }, (_e2, stat) => res(`改动文件:\n${status || '(无)'}\n统计:\n${stat || '(无)'}`))
     })
   }))
+  ipcMain.handle('checkpoint:restore', () => {
+    const ws = loadSettings().workspace
+    if (!ws) return '未选择工作区'
+    const base = join(ws, '.tuforge-checkpoints')
+    if (!existsSync(base)) return '暂无检查点'
+    const dirs = readdirSync(base).sort()
+    if (!dirs.length) return '暂无检查点'
+    const latest = dirs[dirs.length - 1]
+    cpSync(join(base, latest), ws, { recursive: true })
+    return `已回滚到检查点 ${latest}`
+  })
   ipcMain.handle('settings:test', async () => {
     const st = loadSettings()
     try {
