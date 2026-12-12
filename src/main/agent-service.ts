@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from '
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { runAgent } from '../agent/loop'
-import { loadProjectMemory } from '../agent/context'
+import { loadProjectMemory, loadSkills } from '../agent/context'
+import { loadMcpTools } from '../agent/mcp'
+import { execFile } from 'node:child_process'
 import { createTools } from '../agent/tools'
 import { OpenAICompatProvider, PRESETS } from '../agent/providers/openai-compat'
 import type { Message, ToolCall } from '../agent/types'
@@ -147,7 +149,19 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     walk(ws, 0)
     return out
   })
-  ipcMain.handle('chat:send', async (event, sessionId: string, text: string) => {
+  ipcMain.handle('terminal:run', (_e, cmd: string) => new Promise<string>((res) => {
+    execFile(process.platform === 'win32' ? 'cmd' : 'sh', process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd],
+      { cwd: loadSettings().workspace || undefined, timeout: 60_000, maxBuffer: 5 * 1024 * 1024 },
+      (err, stdout, stderr) => res((stdout + stderr) || (err ? err.message : '(无输出)')))
+  }))
+  ipcMain.handle('git:panel', () => new Promise<string>((res) => {
+    const ws = loadSettings().workspace
+    if (!ws) return res('未选择工作区')
+    execFile('git', ['status', '--short'], { cwd: ws }, (_e1, status) => {
+      execFile('git', ['diff', '--stat'], { cwd: ws }, (_e2, stat) => res(`改动文件:\n${status || '(无)'}\n统计:\n${stat || '(无)'}`))
+    })
+  }))
+  ipcMain.handle('chat:send', async (event, sessionId: string, text: string, image?: string) => {
     let history = histories.get(sessionId) ?? [{ role: 'system', content: SYSTEM_PROMPT }]
     const settings = loadSettings()
     if (!settings.apiKey) throw new Error('请先在设置里填 API Key')
@@ -163,16 +177,33 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     provider.signal = currentAbort.signal
 
     if (history.length === 1) {
-      history[0] = { role: 'system', content: SYSTEM_PROMPT + (await loadProjectMemory(settings.workspace)) }
+      history[0] = { role: 'system', content: SYSTEM_PROMPT + (await loadProjectMemory(settings.workspace)) + (await loadSkills(settings.workspace)) }
     }
-    history.push({ role: 'user', content: text })
+    history.push({ role: 'user', content: image ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: image } }] : text })
     const send = (payload: unknown): void => event.sender.send('chat:event', payload)
 
     try {
       history = await runAgent(
         {
           provider,
-          tools: createTools(settings.workspace),
+          tools: [
+            ...createTools(settings.workspace),
+            ...(await loadMcpTools(settings.workspace)),
+            {
+              name: 'spawn_agent',
+              description: '派一个子 agent 独立完成子任务（只读调研类），返回其结论。适合并行探索。',
+              parameters: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
+              requiresApproval: false,
+              execute: async (args) => {
+                const sub = await runAgent(
+                  { provider, tools: createTools(settings.workspace).filter((t) => !t.requiresApproval), maxSteps: 12, approve: async () => false },
+                  [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: String(args.task) }],
+                  () => {}
+                )
+                const last = sub[sub.length - 1]?.content; return typeof last === 'string' ? last : '(子 agent 无输出)'
+              }
+            }
+          ],
           maxSteps: 30,
           approve: (call: ToolCall) => settings.permissionMode === 'auto' ? Promise.resolve(true) :
             new Promise<boolean>((resolvePromise) => {
