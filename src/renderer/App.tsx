@@ -54,7 +54,8 @@ const THEMES = [
   { id: 'system', label: '跟随系统', swatch: 'linear-gradient(90deg,#faf9f5 50%,#262624 50%)' },
   { id: 'green', label: '护眼绿', swatch: 'linear-gradient(135deg,#eef4ea 55%,#5b8c5a 55%)' },
   { id: 'cyber', label: '赛博紫', swatch: 'linear-gradient(135deg,#17122b 55%,#a855f7 55%)' },
-  { id: 'classic', label: '经典蓝', swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' }
+  { id: 'classic', label: '经典蓝', swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' },
+  { id: 'aurora', label: '炫彩极光', swatch: 'linear-gradient(135deg,#667eea,#764ba2,#f093fb,#4facfe)' }
 ]
 
 export default function App(): React.JSX.Element {

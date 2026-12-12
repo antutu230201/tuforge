@@ -123,3 +123,20 @@ button:disabled{opacity:.45;cursor:default}
 h1,h2,.logo{letter-spacing:-.02em}
 .msg,.onboard-desc{letter-spacing:.015em}
 code,pre,.msg.tool{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Consolas,monospace}
+/* 炫彩极光：流动渐变 + 毛玻璃 */
+:root[data-theme="aurora"]{--bg:#141428;--panel:rgba(255,255,255,.06);--panel2:rgba(255,255,255,.09);--line:rgba(255,255,255,.16);--text:#f4f2ff;--muted:#b8b3d9;--accent:#8b7cf6;--accent2:#7c5cf0;--user:rgba(139,124,246,.28);--blue:#7dd3fc}
+:root[data-theme="aurora"] body{background:linear-gradient(125deg,#141428,#1d1440,#0f2a3d,#2a1445,#141428);background-size:300% 300%;animation:aurora-flow 18s ease infinite}
+@keyframes aurora-flow{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+:root[data-theme="aurora"] .sidebar,:root[data-theme="aurora"] .composer,:root[data-theme="aurora"] .settings,:root[data-theme="aurora"] .onboard-card{backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4)}
+:root[data-theme="aurora"] .logo-mark{background:linear-gradient(135deg,#667eea,#f093fb,#4facfe);background-size:200% 200%;animation:aurora-flow 6s ease infinite}
+:root[data-theme="aurora"] button.primary{background:linear-gradient(135deg,#667eea,#a855f7);border:none;box-shadow:0 6px 22px rgba(139,124,246,.45)}
+:root[data-theme="aurora"] .session-item.active{background:rgba(255,255,255,.14)}
+/* 全局微动效 */
+.msg{animation:msg-in .28s ease both}
+@keyframes msg-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+button{transition:all .16s ease}
+button:active{transform:scale(.97)}
+.chip{transition:all .16s ease}
+.session-item{transition:background .15s ease}
+.composer{transition:border-color .2s ease,box-shadow .2s ease}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
