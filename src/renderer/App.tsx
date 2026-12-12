@@ -57,6 +57,7 @@ const PRESET_OPTIONS = [
   { id: 'bailian', label: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-1017' },
   { id: 'deepseek', label: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { id: 'opencode-go', label: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' },
+  { id: 'tokenrhythm', label: 'TokenRhythm', baseUrl: 'https://tokenrhythm.studio/v1', model: 'xing4.1-preview' },
   { id: 'custom', label: '自定义', baseUrl: '', model: '' }
 ]
 
