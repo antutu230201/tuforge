@@ -8,6 +8,8 @@ const api = {
   pickWorkspace: (): Promise<string> => ipcRenderer.invoke('workspace:pick'),
   sendChat: (sessionId: string, text: string): Promise<boolean> =>
     ipcRenderer.invoke('chat:send', sessionId, text),
+  stopChat: (): Promise<boolean> => ipcRenderer.invoke('chat:stop'),
+  listFiles: (): Promise<string[]> => ipcRenderer.invoke('workspace:files'),
   resetChat: (sessionId: string): Promise<boolean> => ipcRenderer.invoke('chat:reset', sessionId),
   respondApproval: (id: string, ok: boolean): Promise<boolean> =>
     ipcRenderer.invoke('approval:respond', id, ok),
