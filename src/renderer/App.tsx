@@ -45,6 +45,7 @@ declare global {
       restoreCheckpoint: () => Promise<string>
       testConnection: () => Promise<{ok:boolean;models?:string[];message?:string}>
       listFiles: () => Promise<string[]>
+      readFile: (rel: string) => Promise<string>
       resetChat: (sessionId: string) => Promise<boolean>
       respondApproval: (id: string, ok: boolean) => Promise<boolean>
       onChatEvent: (cb: (event: never) => void) => void
@@ -109,7 +110,8 @@ export default function App(): React.JSX.Element {
   const [files, setFiles] = useState<string[] | null>(null)
   const [atFiles, setAtFiles] = useState<string[]>([])
   const [planMode, setPlanMode] = useState(false)
-  const [panel, setPanel] = useState<'terminal'|'git'|null>(null)
+  const [panel, setPanel] = useState<'terminal'|'git'|'preview'|null>(null)
+  const [previewName, setPreviewName] = useState('')
   const [panelOut, setPanelOut] = useState('')
   const [termCmd, setTermCmd] = useState('')
   const [image, setImage] = useState<string | null>(null)
@@ -388,7 +390,7 @@ export default function App(): React.JSX.Element {
         )}
         {panel && (
           <div className="file-panel">
-            <div className="file-panel-head">{panel==='terminal'?'终端':'Git 改动'}<button onClick={()=>setPanel(null)}><X size={14}/></button></div>
+            <div className="file-panel-head">{panel==='terminal'?'终端':panel==='preview'?('预览 '+previewName):'Git 改动'}<button onClick={()=>setPanel(null)}><X size={14}/></button></div>
             {panel==='terminal' && (
               <div className="row" style={{marginBottom:10}}>
                 <input className="term-input" placeholder="在工作区执行命令，如 npm test" value={termCmd} onChange={(e)=>setTermCmd(e.target.value)}
@@ -402,7 +404,7 @@ export default function App(): React.JSX.Element {
         {files && (
           <div className="file-panel">
             <div className="file-panel-head">工作区文件（{files.length}）<button onClick={()=>setFiles(null)}><X size={14}/></button></div>
-            {files.length===0 ? <div className="meta">未选择工作区或目录为空</div> : files.map((f)=>(<div key={f} className="file-item" onClick={()=>setInput((v)=>v+' @'+f)}>{f}</div>))}
+            {files.length===0 ? <div className="meta">未选择工作区或目录为空</div> : files.map((f)=>(<div key={f} className="file-item" onClick={async ()=>{ if(f.endsWith('/')){setInput((v)=>v+' @'+f);return} setPreviewName(f); setPanel('preview'); setPanelOut('加载中…'); setPanelOut(await window.tuforge.readFile(f)) }} title="点击预览，@ 引用请在输入框打 @">{f}</div>))}
           </div>
         )}
         {atFiles.length>0 && <div className="at-menu">{atFiles.map((f)=>(<div key={f} className="file-item" onClick={()=>{setInput((v)=>v.replace(/@[\w./-]*$/,'@'+f+' '));setAtFiles([])}}>@{f}</div>))}</div>}
