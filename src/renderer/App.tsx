@@ -354,7 +354,7 @@ export default function App(): React.JSX.Element {
               <button title="复制" onClick={()=>navigator.clipboard.writeText(item.text)}><Copy size={13}/></button>
               <button title="重新回答" onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}><RotateCcw size={13}/></button>
             </span> : null}
-            {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.text}</div>
+            {item.kind==='tool' ? <details className="tool-details"><summary><Wrench size={13}/> {item.text.replace('🔧 ','').slice(0,80)}</summary><pre>{item.text}</pre></details> : item.kind==='assistant' ? <span className="md" dangerouslySetInnerHTML={{__html: marked.parse(item.text.replace(/▍$/,'')) as string}} /> : item.kind==='error' ? <>{item.text} <button onClick={()=>{const lastUser=[...items].reverse().find((x)=>x.kind==='user');if(lastUser)void send(lastUser.text)}}>重试</button></> : item.text}</div>
           ))}
           {busy && <div className="msg tool">思考中…</div>}
           <div ref={bottomRef} />
@@ -406,7 +406,7 @@ export default function App(): React.JSX.Element {
           <textarea
             rows={1}
             value={input}
-            placeholder="描述任务…（/clear 清空 /plan 列计划 /test 跑测试）"
+            placeholder="描述任务…（/clear /plan /test /review /doc /commit，@ 引用文件）"
             onChange={async (e) => { const v=e.target.value; setInput(v); const m=v.match(/@([\w./-]*)$/); if(m){ const all=files ?? await window.tuforge.listFiles(); if(!files) setFiles(all); setAtFiles(all.filter((f)=>f.includes(m[1])).slice(0,8)) } else setAtFiles([]) }}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey) return
@@ -414,6 +414,9 @@ export default function App(): React.JSX.Element {
               if (input === '/clear') { setInput(''); window.tuforge.resetChat(activeId); setSessions((prev)=>prev.map((x)=>x.id===activeId?{...x,items:[]}:x)); return }
               if (input === '/plan') { setInput('先用 update_plan 列出计划，再逐步执行：'); return }
               if (input === '/test') { setInput('运行项目测试并修复失败的用例'); return }
+              if (input === '/review') { setInput('审查当前 Git 改动，指出 bug、风险和可简化处，不要直接改'); return }
+              if (input === '/doc') { setInput('给这个项目补 README：功能、安装、使用、架构'); return }
+              if (input === '/commit') { setInput('看 Git 改动，写一条中文提交信息并提交'); return }
               send()
             }}
           />
