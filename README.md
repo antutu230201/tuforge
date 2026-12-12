@@ -62,7 +62,7 @@ MIT
 每个任务在临时目录执行并跑验证命令，量化成功率、工具调用次数、token 和耗时。
 
 ```bash
-TUORGE_BASE_URL=... TUORGE_API_KEY=... TUORGE_MODEL=... npx tsx eval/run.ts
+TUFORGE_BASE_URL=... TUFORGE_API_KEY=... TUFORGE_MODEL=... npx tsx eval/run.ts
 ```
 
 实测记录（2026-12-12）：Qwen2.5-3B-Instruct（免费 Colab T4 自托管）通过 2/5，
