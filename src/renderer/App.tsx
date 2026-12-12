@@ -462,12 +462,12 @@ export default function App(): React.JSX.Element {
           default: return ''
         }
       }).filter(Boolean)
-      const blob = new Blob([`# ${thread.title}\n\n${lines.join('\n\n')}\n`], { type: 'text/markdown;charset=utf-8' })
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = `tuforge-${thread.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40) || '任务'}.md`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+      // 走主进程的保存对话框：blob 下载的中文文件名在 Linux 下会丢，存下来叫 "download"
+      const filename = `tuforge-${thread.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40) || '任务'}.md`
+      void api().exportFile(filename, `# ${thread.title}\n\n${lines.join('\n\n')}\n`).then(
+        (path) => { if (path) toastRef.current(`已导出到 ${path}`, 'success') },
+        (err: unknown) => toastRef.current(`导出失败：${errorMessage(err)}`, 'error')
+      )
     },
     restoreCheckpoint: async (): Promise<void> => {
       const state = stateRef.current

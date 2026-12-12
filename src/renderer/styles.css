@@ -335,14 +335,15 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .status-spin { color: var(--info); }
 
 /* ───────────────────────── 顶栏 ───────────────────────── */
-.topbar { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
-.topbar-left { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.topbar-center { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; justify-content: center; }
-.topbar-right { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; justify-content: flex-end; }
-.topbar-title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: none; background: transparent; padding: 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--fg); text-align: left; }
+/* 顶栏必须有自己的背景：没有的话，对话区滚到顶部的消息会从状态文字后面透出来（README 首图就中招过） */
+.topbar { position: relative; z-index: 5; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 12px; border-bottom: 1px solid var(--border); flex: 0 0 auto; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.topbar-left { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.topbar-center { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; overflow: hidden; justify-content: center; }
+.topbar-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; justify-content: flex-end; }
+.topbar-title { min-width: 0; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: none; background: transparent; padding: 4px 8px; border-radius: 6px; font-size: 14px; font-weight: 600; color: var(--fg); text-align: left; }
 .topbar-title:hover { background: var(--bg-hover); }
 .title-input { height: 30px; max-width: 320px; font-weight: 600; }
-.status-text { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.status-text { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--fg-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .status-awaiting { color: var(--warn); }
 .status-blocked { color: var(--danger); }
 .status-running .spin { color: var(--info); }
@@ -766,6 +767,10 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .onboard-actions .btn { padding: 9px 18px; font-size: 14px; }
 
 /* ───────────────────────── 窄窗口 ───────────────────────── */
+@media (max-width: 1350px) {
+  /* 侧栏 + 面板都开着时顶栏很挤："已完成 · 用时" 这种事后状态先让位，运行中/等确认的保留 */
+  .status-text.status-done { display: none; }
+}
 @media (max-width: 1100px) {
   .topbar-hint, .composer-hint span:nth-child(3), .sidebar-kbd, .thread-tag { display: none; }
   .topbar-title { max-width: 180px; }
