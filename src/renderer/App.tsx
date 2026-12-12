@@ -41,6 +41,7 @@ declare global {
       stopChat: () => Promise<boolean>
       runTerminal: (cmd: string) => Promise<string>
       gitPanel: () => Promise<string>
+      testConnection: () => Promise<{ok:boolean;models?:string[];message?:string}>
       listFiles: () => Promise<string[]>
       resetChat: (sessionId: string) => Promise<boolean>
       respondApproval: (id: string, ok: boolean) => Promise<boolean>
@@ -108,6 +109,7 @@ export default function App(): React.JSX.Element {
   const [panelOut, setPanelOut] = useState('')
   const [termCmd, setTermCmd] = useState('')
   const [image, setImage] = useState<string | null>(null)
+  const [models, setModels] = useState<string[]>([])
   const [fontSize, setFontSize] = useState(() => Number(localStorage.getItem('tuforge-font') ?? 15))
   useEffect(()=>{document.documentElement.style.setProperty('--chat-font', fontSize+'px');localStorage.setItem('tuforge-font',String(fontSize))},[fontSize])
   const inDiscount = (): boolean => { const h = new Date().getHours(); return h >= 22 || h < 8 }
@@ -303,6 +305,10 @@ export default function App(): React.JSX.Element {
               else alert('没找到 cc-switch / Claude Code / Codex 配置')
             }}>从 cc-switch 导入</button>
 
+            <span className="row">
+              <button onClick={async ()=>{await window.tuforge.saveSettings(settings);const r=await window.tuforge.testConnection();if(r.ok){setModels(r.models??[]);alert(`连接成功，可用模型 ${r.models?.length??0} 个`)}else alert('连接失败：'+r.message)}}>测试连接</button>
+              {models.length>0 && <select value={settings.model} onChange={(e)=>setSettings({...settings,model:e.target.value})}>{models.map((m)=>(<option key={m} value={m}>{m}</option>))}</select>}
+            </span>
             <label>对话字号 {fontSize}px
               <input type="range" min={13} max={19} value={fontSize} onChange={(e)=>setFontSize(Number(e.target.value))} />
             </label>
@@ -387,12 +393,14 @@ export default function App(): React.JSX.Element {
         <div className="composer-wrap"><div className="composer"
           onDragOver={(e)=>e.preventDefault()}
           onDrop={(e)=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;if(f.type.startsWith('image/')){const r=new FileReader();r.onload=()=>setImage(String(r.result));r.readAsDataURL(f)}else setInput((v)=>v+' @'+f.name)}}>
-          <input
+          <textarea
+            rows={1}
             value={input}
             placeholder="描述任务…（/clear 清空 /plan 列计划 /test 跑测试）"
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter') return
+              if (e.key !== 'Enter' || e.shiftKey) return
+              e.preventDefault()
               if (input === '/clear') { setInput(''); window.tuforge.resetChat(activeId); setSessions((prev)=>prev.map((x)=>x.id===activeId?{...x,items:[]}:x)); return }
               if (input === '/plan') { setInput('先用 update_plan 列出计划，再逐步执行：'); return }
               if (input === '/test') { setInput('运行项目测试并修复失败的用例'); return }
