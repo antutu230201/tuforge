@@ -1,6 +1,6 @@
 import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, cpSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { homedir } from 'node:os'
 import { runAgent } from '../agent/loop'
 import { loadProjectMemory, loadSkills } from '../agent/context'
@@ -148,6 +148,18 @@ export function registerAgentIpc(getWindow: () => BrowserWindow | null): void {
     }
     walk(ws, 0)
     return out
+  })
+  ipcMain.handle('workspace:read', (_e, rel: string) => {
+    const ws = loadSettings().workspace
+    if (!ws) return '未选择工作区'
+    const full = resolve(ws, rel)
+    if (full !== resolve(ws) && !full.startsWith(resolve(ws) + sep)) return '路径超出工作区，已拦截'
+    try {
+      if (statSync(full).isDirectory()) return '（目录）'
+      const buf = readFileSync(full)
+      if (buf.includes(0)) return '（二进制文件，不预览）'
+      return buf.toString('utf8').slice(0, 60000)
+    } catch (e) { return '读取失败：' + (e instanceof Error ? e.message : String(e)) }
   })
   ipcMain.handle('terminal:run', (_e, cmd: string) => new Promise<string>((res) => {
     execFile(process.platform === 'win32' ? 'cmd' : 'sh', process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd],
