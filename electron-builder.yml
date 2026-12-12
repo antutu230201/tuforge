@@ -17,3 +17,7 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
 icon: build/icon.png
+publish:
+  provider: github
+  owner: antutu230201
+  repo: tuforge
