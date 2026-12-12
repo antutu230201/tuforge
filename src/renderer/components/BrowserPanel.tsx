@@ -76,15 +76,10 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
     const offs = [
       listen(el, 'dom-ready', () => { ready.current = true }),
       listen(el, 'did-start-loading', () => { setLoading(true); setFailure(null) }),
+      // 地址栏同步不靠 did-navigate / did-navigate-in-page：实测这两个事件在当前 Electron 里不触发。
+      // 现在的做法是：外部请求打开时先把地址栏设成目标地址（见下面的 request effect），
+      // loadURL 完成后再换成实际到达的地址（见 navigate）；页面内点链接跳转则由这里在加载结束时同步 current。
       listen(el, 'did-stop-loading', () => { setLoading(false); syncNav(); setCurrent(el.getURL()) }),
-      // 地址栏跟着页面走：Agent 又打开了别的预览、或者点了页面里的链接之后，显示的还是当前地址
-      listen(el, 'did-navigate', (detail) => {
-        const url = String(detail.url ?? '')
-        setCurrent(url)
-        setFailure(null)
-        if (url && url !== 'about:blank') setAddress(url)
-      }),
-      listen(el, 'did-navigate-in-page', (detail) => { setCurrent(String(detail.url ?? '')); setFailure(null) }),
       // 子资源（图片、字体）加载失败不算打不开页面，只看主框架
       listen(el, 'did-fail-load', (detail) => {
         if (!detail.isMainFrame) return
