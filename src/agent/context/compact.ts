@@ -4,7 +4,7 @@ import type { Message, ModelProvider } from '../types'
 export function estimateTokens(messages: Message[]): number {
   let chars = 0
   for (const m of messages) {
-    chars += m.content.length
+    chars += typeof m.content === 'string' ? m.content.length : 1000
     for (const c of m.toolCalls ?? []) chars += JSON.stringify(c.arguments).length
   }
   return Math.ceil(chars / 2)
@@ -19,8 +19,8 @@ const TOOL_RESULT_KEEP = 500
 export function truncateOldToolResults(messages: Message[], keepRecent = 6): Message[] {
   const cutoff = messages.length - keepRecent
   return messages.map((m, i) => {
-    if (i < cutoff && m.role === 'tool' && m.content.length > TOOL_RESULT_KEEP) {
-      const content = m.content.slice(0, TOOL_RESULT_KEEP) + '\n…[旧工具输出已截断]'
+    if (i < cutoff && m.role === 'tool' && typeof m.content === 'string' && m.content.length > TOOL_RESULT_KEEP) {
+      const content = (m.content as string).slice(0, TOOL_RESULT_KEEP) + '\n…[旧工具输出已截断]'
       return { ...m, content, toolResult: m.toolResult ? { ...m.toolResult, content } : undefined }
     }
     return m
@@ -51,7 +51,7 @@ export async function summarizeHistory(
   const transcript = middle
     .map((m) => {
       const calls = m.toolCalls?.map((c) => `[调用 ${c.name}]`).join(' ') ?? ''
-      return `${m.role}: ${m.content.slice(0, 1000)} ${calls}`
+      return `${m.role}: ${typeof m.content === 'string' ? m.content.slice(0, 1000) : '[图片]'} ${calls}`
     })
     .join('\n')
 
@@ -65,7 +65,7 @@ export async function summarizeHistory(
 
   return [
     system,
-    { role: 'user', content: `## 之前对话的压缩备忘\n${summary.content}` },
+    { role: 'user', content: `## 之前对话的压缩备忘\n${typeof summary.content === 'string' ? summary.content : ''}` },
     ...recent
   ]
 }
