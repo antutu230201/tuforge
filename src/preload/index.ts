@@ -10,6 +10,7 @@ const api = {
     ipcRenderer.invoke('chat:send', sessionId, text, image),
   stopChat: (): Promise<boolean> => ipcRenderer.invoke('chat:stop'),
   listFiles: (): Promise<string[]> => ipcRenderer.invoke('workspace:files'),
+  readFile: (rel: string): Promise<string> => ipcRenderer.invoke('workspace:read', rel),
   runTerminal: (cmd: string): Promise<string> => ipcRenderer.invoke('terminal:run', cmd),
   gitPanel: (): Promise<string> => ipcRenderer.invoke('git:panel'),
   restoreCheckpoint: (): Promise<string> => ipcRenderer.invoke('checkpoint:restore'),
