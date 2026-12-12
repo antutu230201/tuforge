@@ -4,6 +4,7 @@ const api = {
   getSettings: (): Promise<Record<string, string>> => ipcRenderer.invoke('settings:get'),
   saveSettings: (s: Record<string, string>): Promise<boolean> =>
     ipcRenderer.invoke('settings:save', s),
+  importCcswitch: (): Promise<Record<string,string>|null> => ipcRenderer.invoke('settings:import-ccswitch'),
   pickWorkspace: (): Promise<string> => ipcRenderer.invoke('workspace:pick'),
   sendChat: (sessionId: string, text: string): Promise<boolean> =>
     ipcRenderer.invoke('chat:send', sessionId, text),
