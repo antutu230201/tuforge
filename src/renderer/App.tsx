@@ -151,6 +151,7 @@ export default function App(): React.JSX.Element {
         setBusy(false)
       } else if (event.type === 'usage') {
         const u = event.usage as { totalTokens: number }
+        try{const k='tuforge-usage';const day=new Date().toISOString().slice(0,10);const rec=JSON.parse(localStorage.getItem(k)||'{}') as Record<string,number>;rec[day]=(rec[day]||0)+u.totalTokens;localStorage.setItem(k,JSON.stringify(rec))}catch{}
         setItems((prev) => [...prev, { kind: 'usage', text: `本次任务用量：${u.totalTokens} tokens · 约 ¥${(u.totalTokens*2.8/1_000_000).toFixed(4)}（按 DeepSeek 价估算，夜间折扣另计）` }])
         setBusy(false)
       }
@@ -324,6 +325,7 @@ export default function App(): React.JSX.Element {
                 ))}
               </span>
             </label>
+            {(()=>{try{const rec=JSON.parse(localStorage.getItem('tuforge-usage')||'{}') as Record<string,number>;const days=Object.entries(rec).sort().slice(-7);if(!days.length)return null;return <div className="meta">近 7 天用量：{days.map(([d,n])=>`${d.slice(5)} ${n.toLocaleString()}`).join(' · ')} tokens</div>}catch{return null}})()}
             <div className="meta">TuForge v0.1.0 · 开源桌面编程 Agent · MIT
               <button style={{marginLeft:10}} onClick={async ()=>{
                 try{const r=await fetch('https://api.github.com/repos/antutu230201/tuforge/releases/latest');if(r.status===404){alert('暂无正式 Release，当前已是最新开发版');return}const d=await r.json() as {tag_name:string};alert('最新版本：'+d.tag_name)}catch{alert('检查更新失败，请看网络')}
