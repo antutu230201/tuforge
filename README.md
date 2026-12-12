@@ -62,15 +62,15 @@ MIT
 
 ## 评估
 
-`eval/` 内置 5 个编程任务（修 bug、加功能、重命名、新建文件、跨文件找 bug），
+`eval/` 内置 8 个编程任务（修 bug、加功能、重命名、新建文件、跨文件找 bug），
 每个任务在临时目录执行并跑验证命令，量化成功率、工具调用次数、token 和耗时。
 
 ```bash
 TUFORGE_BASE_URL=... TUFORGE_API_KEY=... TUFORGE_MODEL=... npx tsx eval/run.ts
 ```
 
-实测记录（2026-12-12）：Qwen2.5-3B-Instruct（免费 Colab T4 自托管）两轮分别为 2/5（41,396 tokens）与 1/5（58,577 tokens），
-小模型波动明显。3B 小模型工具调用不稳定，换大模型预期显著提升——
+实测记录（2026-12-12，免费 Colab T4 自托管）：Qwen3.5-9B（4bit）通过 **7/8**（46,959 tokens）；
+Qwen2.5-3B 两轮分别为 2/5 与 1/5。模型差距一目了然，换大模型预期进一步提升——
 评估集的价值正是把这种差距量化出来。
 
 - cc-switch 配置导入：设置里一键读取 cc-switch / Claude Code / Codex 现有配置
