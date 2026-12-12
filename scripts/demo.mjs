@@ -1,0 +1,143 @@
+// 录 README 用的演示 GIF 和界面截图。
+// 用离线演示模型走一遍：发任务 → Agent 自己读代码、改文件、跑验证 → 在 Review 里看改动 → 启动预览。
+// 用法：npm run demo
+// 输出：docs/demo.gif、docs/screenshot.png、docs/screenshot-light.png、docs/theme-*.png、docs/onboarding.png
+// 和界面验证一样跑在隔离的环境里：不要 Key，除了本地预览服务器不联网，不读写你自己的 TuForge 数据。
+import { copyFileSync, mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { GIFEncoder, applyPalette, quantize } from 'gifenc'
+import { closeApp, input, makeDemoWorkspace, openApp, projectRoot, see, setTheme, waitStatus } from './lib/ui.mjs'
+
+const { PNG } = createRequire(import.meta.url)('pngjs')
+
+// 画面小一点、帧率低一点：GIF 才不至于太大（README 里的图最好控制在几 MB 以内）
+const WIDTH = 1000
+const HEIGHT = 640
+const FPS = 6
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+/** 找一个当前空闲的端口，给演示里的预览服务器用 */
+async function freePort() {
+  const probe = createServer()
+  await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve))
+  const { port } = probe.address()
+  await new Promise((resolve) => probe.close(resolve))
+  return port
+}
+/** 隔段时间截一张，之后按固定的帧率挑着用：截得比播放快，画面就不会跳 */
+async function record(page, run) {
+  const frames = []
+  let recording = true
+  const loop = (async () => {
+    while (recording) {
+      frames.push({ at: Date.now(), png: await page.screenshot({ type: 'png' }) })
+      await sleep(25)
+    }
+  })()
+  const started = Date.now()
+  await run()
+  recording = false
+  await loop
+  return { frames, started }
+}
+function encodeGif({ frames, started }, file) {
+  const gap = 1000 / FPS
+  const count = Math.ceil((frames.at(-1).at - started) / gap)
+  const { width, height } = PNG.sync.read(frames[0].png)
+  const gif = GIFEncoder()
+  let cursor = 0
+  for (let i = 0; i < count; i++) {
+    const until = started + (i + 1) * gap
+    while (cursor + 1 < frames.length && frames[cursor + 1].at < until) cursor++
+    const { data } = PNG.sync.read(frames[cursor].png)
+    const palette = quantize(data, 256, { format: 'rgb444', oneBitAlpha: true })
+    gif.writeFrame(applyPalette(data, palette, 'rgb444'), width, height, { palette, delay: gap, repeat: 0 })
+  }
+  gif.finish()
+  writeFileSync(file, gif.bytes())
+  return { width, height, frames: count, bytes: gif.bytes().length }
+}
+const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
+
+const docs = join(projectRoot, 'docs')
+mkdirSync(docs, { recursive: true })
+const log = (...parts) => console.log(...parts)
+
+// 目录名显示在侧栏上，取个好认的
+const made = makeDemoWorkspace()
+const workspace = join(dirname(made), `demo-project-${Date.now().toString(36)}`)
+renameSync(made, workspace)
+const port = await freePort()
+const { app, page } = await openApp('demo', { workspace, env: { TUFORGE_MOCK_DELAY: '24', TUFORGE_MOCK_PORT: String(port) } })
+try {
+  // 截图按这个尺寸出（不随屏幕缩放变大）
+  const client = await page.context().newCDPSession(page)
+  await client.send('Emulation.setDeviceMetricsOverride', { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false })
+  await app.evaluate(({ BrowserWindow }, [width, height]) => {
+    for (const win of BrowserWindow.getAllWindows()) win.setContentSize(width, height + 40)
+  }, [WIDTH, HEIGHT])
+  await sleep(1200)
+
+  const take = async () => {
+    await sleep(1000)
+    await click(page, input(page))
+    await input(page).pressSequentially('math.js 里的 add 函数有 bug，修好它', { delay: 30 })
+    await sleep(600)
+    await page.keyboard.press('Enter')
+    await waitStatus(page, '已完成', 60_000)
+    await sleep(2600)
+  }
+  const captured = await record(page, async () => {
+    await take()
+    // 在 Review 里看它改了什么
+    await page.keyboard.press('Control+Shift+G')
+    await sleep(3000)
+    await page.locator('[data-testid="panel-close"]').click()
+    // 让它启动开发服务器并在内置浏览器里预览
+    await click(page, input(page))
+    await input(page).pressSequentially('启动开发服务器并预览页面', { delay: 34 })
+    await sleep(500)
+    await page.keyboard.press('Enter')
+    await page.locator('[data-testid="side-panel"][data-panel="browser"]').waitFor({ state: 'visible', timeout: 40_000 })
+    await sleep(4200)
+  })
+  const gif = encodeGif(captured, join(docs, 'demo.gif'))
+  log(`docs/demo.gif  ${gif.width}×${gif.height}，${gif.frames} 帧，${mb(gif.bytes)}`)
+
+  // 静态截图：按屏幕原始清晰度出
+  await client.send('Emulation.clearDeviceMetricsOverride')
+  await app.evaluate(({ BrowserWindow }) => {
+    for (const win of BrowserWindow.getAllWindows()) win.setContentSize(1268, 760)
+  })
+  await page.keyboard.press('Control+T')
+  await page.keyboard.press('Control+Shift+G')
+  await page.locator('[data-testid="side-panel"][data-panel="review"]').waitFor({ state: 'visible' })
+  await sleep(1200)
+  for (const theme of ['dark', 'light', 'green', 'cyber', 'classic', 'aurora']) {
+    await setTheme(page, theme)
+    await sleep(600)
+    const file = join(docs, `theme-${theme}.png`)
+    await page.screenshot({ path: file })
+    if (theme === 'dark') copyFileSync(file, join(docs, 'screenshot.png'))
+    if (theme === 'light') copyFileSync(file, join(docs, 'screenshot-light.png'))
+  }
+  log('docs/screenshot.png、screenshot-light.png、theme-*.png 已更新')
+} finally {
+  await closeApp(app)
+}
+
+// 新手引导的截图：要一个全新的数据目录
+{
+  const fresh = await openApp('demo', { userDataDir: mkdtempSync(join(tmpdir(), 'tuforge-demo-')), settings: { preset: 'custom', baseUrl: '', apiKey: '', model: '', workspace: '' } })
+  try {
+    await see(fresh.page, 'onboarding')
+    await sleep(800)
+    await fresh.page.screenshot({ path: join(docs, 'onboarding.png') })
+    log('docs/onboarding.png 已更新')
+  } finally {
+    await closeApp(fresh.app)
+  }
+}
+process.exit(0)

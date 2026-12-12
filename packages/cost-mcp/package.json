@@ -1,0 +1,41 @@
+{
+  "name": "cost-butler-mcp",
+  "version": "0.1.0",
+  "description": "成本管家 MCP：给任意 agent 记账的 token 用量与成本账本 —— 记账、汇总、预算告警、价格表、夜间折扣时段。纯本地，不联网。",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/core.js",
+  "types": "dist/core.d.ts",
+  "bin": {
+    "cost-butler-mcp": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "cost",
+    "token",
+    "budget",
+    "llm",
+    "agent"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test \"test/*.test.mjs\"",
+    "prepublishOnly": "npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^3.25 || ^4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.7.0"
+  }
+}

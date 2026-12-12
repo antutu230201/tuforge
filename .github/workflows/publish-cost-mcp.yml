@@ -1,0 +1,25 @@
+name: Publish cost-butler-mcp
+# 成本管家 MCP 包的发布：打了 cost-mcp-v* 这样的 tag 才触发（比如 cost-mcp-v0.1.0）。
+# 需要先在仓库 Settings → Secrets and variables → Actions 里配好 NPM_TOKEN（npm 的自动化令牌）。
+# 平时的 push、PR 都不会发布任何东西。
+on:
+  push:
+    tags: ['cost-mcp-v*']
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - run: npm ci
+      - run: npm run build:cost-mcp
+      - run: npm publish --access public
+        working-directory: packages/cost-mcp
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

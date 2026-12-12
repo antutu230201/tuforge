@@ -1,5 +1,16 @@
-import type { AgentConfig, Message } from './types'
+import type { AgentConfig, Message, ToolCall } from './types'
 import { compactIfNeeded } from './context/compact'
+
+/** 用户停止任务时抛出。抛出前会把剩余工具调用补上结果，历史对模型仍然合法。 */
+export class AgentAbortedError extends Error {
+  constructor() {
+    super('任务已停止')
+    this.name = 'AgentAbortedError'
+  }
+}
+
+/** 界面里工具输出的展示上限，完整内容仍进历史 */
+const TOOL_RESULT_VIEW = 2000
 
 /**
  * Agent 主循环：思考 → 调工具 → 执行 → 结果回喂 → 再思考
@@ -12,17 +23,44 @@ export async function runAgent(
 ): Promise<Message[]> {
   let messages = [...history]
   const toolMap = new Map(config.tools.map((t) => [t.name, t]))
+  const sync = (): void => config.onHistory?.(messages)
+  const pushToolResult = (call: ToolCall, content: string, isError: boolean): void => {
+    messages.push({ role: 'tool', content, toolResult: { toolCallId: call.id, content, isError } })
+  }
+  const abort = (pending: ToolCall[]): never => {
+    for (const call of pending) pushToolResult(call, '用户停止了任务', true)
+    sync()
+    throw new AgentAbortedError()
+  }
+  const check = (pending: ToolCall[] = []): void => {
+    if (config.signal?.aborted) abort(pending)
+  }
 
   for (let step = 0; step < config.maxSteps; step++) {
+    check()
     const compacted = await compactIfNeeded(config.provider, messages, config.compactThreshold)
     if (compacted.compacted) {
       messages = compacted.messages
+      sync()
       onEvent({ type: 'compacted', before: compacted.before, after: compacted.after })
     }
-    const reply = await config.provider.chat(messages, config.tools, (text) =>
-      onEvent({ type: 'token', text })
-    )
+
+    let reply: Message
+    try {
+      reply = await config.provider.chat(
+        messages,
+        config.tools,
+        (text) => onEvent({ type: 'token', text }),
+        (text) => onEvent({ type: 'reasoning', text })
+      )
+    } catch (err) {
+      // 停止导致的请求中断统一成 AgentAbortedError；其它错误原样抛出
+      if (config.signal?.aborted) throw new AgentAbortedError()
+      throw err
+    }
+    check()
     messages.push(reply)
+    sync()
     onEvent({ type: 'assistant', message: reply })
 
     if (!reply.toolCalls?.length) {
@@ -30,41 +68,42 @@ export async function runAgent(
       return messages
     }
 
-    for (const call of reply.toolCalls) {
+    const calls = reply.toolCalls
+    for (let i = 0; i < calls.length; i++) {
+      check(calls.slice(i))
+      const call = calls[i]
       const tool = toolMap.get(call.name)
       if (!tool) {
-        messages.push({
-          role: 'tool',
-          content: `未知工具: ${call.name}`,
-          toolResult: { toolCallId: call.id, content: 'unknown tool', isError: true }
-        })
+        pushToolResult(call, `未知工具: ${call.name}`, true)
+        sync()
+        onEvent({ type: 'tool-end', id: call.id, name: call.name, ok: false, content: `未知工具: ${call.name}` })
         continue
       }
-      if (tool.requiresApproval && !(await config.approve(call))) {
-        messages.push({
-          role: 'tool',
-          content: '用户拒绝执行该工具',
-          toolResult: { toolCallId: call.id, content: 'rejected by user', isError: true }
-        })
-        continue
+      if (tool.requiresApproval) {
+        onEvent({ type: 'approval-request', call })
+        const ok = await config.approve(call)
+        // 停止时挂起的审批一律按未执行处理
+        if (config.signal?.aborted) abort(calls.slice(i))
+        if (!ok) {
+          pushToolResult(call, '用户拒绝执行该工具', true)
+          sync()
+          onEvent({ type: 'tool-end', id: call.id, name: call.name, ok: false, content: '用户拒绝执行该工具' })
+          continue
+        }
       }
-      onEvent({ type: 'tool-start', name: call.name, args: call.arguments })
+      check(calls.slice(i))
+      onEvent({ type: 'tool-start', call })
       try {
-        const content = await tool.execute(call.arguments)
-        messages.push({
-          role: 'tool',
-          content,
-          toolResult: { toolCallId: call.id, content, isError: false }
-        })
-        onEvent({ type: 'tool-end', name: call.name, ok: true })
+        const content = await tool.execute(call.arguments, config.signal)
+        // 工具已经执行完，结果必须进历史，之后再检查停止
+        pushToolResult(call, content, false)
+        sync()
+        onEvent({ type: 'tool-end', id: call.id, name: call.name, ok: true, content: content.slice(0, TOOL_RESULT_VIEW) })
       } catch (err) {
         const content = err instanceof Error ? err.message : String(err)
-        messages.push({
-          role: 'tool',
-          content,
-          toolResult: { toolCallId: call.id, content, isError: true }
-        })
-        onEvent({ type: 'tool-end', name: call.name, ok: false })
+        pushToolResult(call, content, true)
+        sync()
+        onEvent({ type: 'tool-end', id: call.id, name: call.name, ok: false, content: content.slice(0, TOOL_RESULT_VIEW) })
       }
     }
   }
@@ -75,9 +114,11 @@ export async function runAgent(
 
 export type AgentEvent =
   | { type: 'token'; text: string }
+  | { type: 'reasoning'; text: string }
   | { type: 'assistant'; message: Message }
-  | { type: 'tool-start'; name: string; args: Record<string, unknown> }
-  | { type: 'tool-end'; name: string; ok: boolean }
+  | { type: 'approval-request'; call: ToolCall }
+  | { type: 'tool-start'; call: ToolCall }
+  | { type: 'tool-end'; id: string; name: string; ok: boolean; content: string }
   | { type: 'compacted'; before: number; after: number }
   | { type: 'done' }
   | { type: 'max-steps' }

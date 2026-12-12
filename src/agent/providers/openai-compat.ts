@@ -1,4 +1,5 @@
-import type { Message, ModelProvider, Tool, ToolCall } from '../types'
+import type { Message, ModelProvider, Tool, ToolCall, Usage } from '../types'
+import type { ReasoningEffort } from '../../shared/types'
 
 export interface ProviderConfig {
   id: string
@@ -6,13 +7,9 @@ export interface ProviderConfig {
   baseUrl: string
   apiKey: string
   model: string
+  /** 推理强度；不传则不发送 reasoning_effort，保持服务商默认行为 */
+  reasoningEffort?: ReasoningEffort
   fetchImpl?: typeof fetch
-}
-
-export interface Usage {
-  promptTokens: number
-  completionTokens: number
-  totalTokens: number
 }
 
 /** 预置服务商：填 apiKey 即可，baseUrl 和默认模型已配好 */
@@ -34,11 +31,17 @@ export const PRESETS: Record<string, Omit<ProviderConfig, 'apiKey'>> = {
   }
 }
 
+/** 服务商明确表示不认识 reasoning_effort 时，响应体里常见的措辞 */
+const EFFORT_REJECTED = /reasoning_effort|unknown\s+(parameter|field|property|argument)|unsupported\s+(parameter|field|property)|extra\s+fields|not\s+supported|unrecognized/i
+
 export class OpenAICompatProvider implements ModelProvider {
   id: string
   lastUsage: Usage | null = null
   signal?: AbortSignal
   totalUsage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
+  /** 服务商拒绝了推理强度参数时回调一次，界面据此提示"已按默认档位发送" */
+  onEffortRejected?: () => void
+  private effortRejected = false
 
   constructor(private config: ProviderConfig) {
     this.id = config.id
@@ -47,44 +50,43 @@ export class OpenAICompatProvider implements ModelProvider {
   async chat(
     messages: Message[],
     tools: Tool[],
-    onToken?: (text: string) => void
+    onToken?: (text: string) => void,
+    onReasoning?: (text: string) => void
   ): Promise<Message> {
-    let res: Response | undefined
-    let lastErr: unknown
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        res = await (this.config.fetchImpl ?? fetch)(`${this.config.baseUrl}/chat/completions`, {
-      signal: this.signal,
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.config.apiKey}`
-      },
-      body: JSON.stringify({
-        model: this.config.model,
-        messages: messages.map(toApiMessage),
-        tools: tools.map((t) => ({
-          type: 'function',
-          function: { name: t.name, description: t.description, parameters: t.parameters }
-        })),
-        tool_choice: 'auto',
-        stream: Boolean(onToken),
-        stream_options: onToken ? { include_usage: true } : undefined
-      })
-        })
-        if (res.ok || res.status < 500) break
-        lastErr = new Error(`模型 API 错误 ${res.status}`)
-      } catch (e) { lastErr = e; if (this.signal?.aborted) throw e }
-      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+    const body = (withEffort: boolean): Record<string, unknown> => ({
+      model: this.config.model,
+      messages: messages.map(toApiMessage),
+      tools: tools.map((t) => ({
+        type: 'function',
+        function: { name: t.name, description: t.description, parameters: t.parameters }
+      })),
+      tool_choice: 'auto',
+      stream: Boolean(onToken),
+      stream_options: onToken ? { include_usage: true } : undefined,
+      ...(withEffort && this.config.reasoningEffort ? { reasoning_effort: this.config.reasoningEffort } : {})
+    })
+
+    const sendEffort = Boolean(this.config.reasoningEffort) && !this.effortRejected
+    let res = await this.post(body(sendEffort))
+
+    // 选了推理强度但服务商返回 400 且点名不认识该参数：去掉参数重试一次，之后都不再发
+    if (sendEffort && res.status === 400) {
+      const text = await res.text()
+      if (EFFORT_REJECTED.test(text)) {
+        this.effortRejected = true
+        this.onEffortRejected?.()
+        res = await this.post(body(false))
+      } else {
+        res = new Response(text, { status: 400 })
+      }
     }
-    if (!res) throw new Error('连不上模型服务，请检查网络、接口地址和 API Key（' + (lastErr instanceof Error ? lastErr.message : String(lastErr)) + '）')
 
     if (!res.ok) {
       const text = await res.text()
       throw new Error(`模型 API 错误 ${res.status}: ${text.slice(0, 500)}`)
     }
 
-    const data = onToken && res.body ? await readStream(res.body, onToken) : ((await res.json()) as ApiResponse)
+    const data = onToken && res.body ? await readStream(res.body, onToken, onReasoning) : ((await res.json()) as ApiResponse)
     if (data.usage) {
       this.lastUsage = {
         promptTokens: data.usage.prompt_tokens,
@@ -104,8 +106,34 @@ export class OpenAICompatProvider implements ModelProvider {
       name: c.function.name,
       arguments: safeParse(c.function.arguments)
     }))
+    const reasoning = msg.reasoning_content ?? msg.reasoning ?? undefined
 
-    return { role: 'assistant', content: msg.content ?? '', toolCalls }
+    return { role: 'assistant', content: msg.content ?? '', toolCalls, ...(reasoning ? { reasoning } : {}) }
+  }
+
+  /** 发请求；网络错误、429、5xx 自动重试，最多 3 次 */
+  private async post(body: Record<string, unknown>): Promise<Response> {
+    let lastErr: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await (this.config.fetchImpl ?? fetch)(`${this.config.baseUrl}/chat/completions`, {
+          signal: this.signal,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.config.apiKey}`
+          },
+          body: JSON.stringify(body)
+        })
+        if (res.ok || (res.status !== 429 && res.status < 500)) return res
+        lastErr = new Error(`模型 API 错误 ${res.status}`)
+      } catch (e) {
+        lastErr = e
+        if (this.signal?.aborted) throw e
+      }
+      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+    }
+    throw new Error('连不上模型服务，请检查网络、接口地址和 API Key（' + (lastErr instanceof Error ? lastErr.message : String(lastErr)) + '）')
   }
 }
 
@@ -139,6 +167,8 @@ interface ApiResponse {
   choices: Array<{
     message: {
       content: string | null
+      reasoning_content?: string | null
+      reasoning?: string | null
       tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }>
     }
   }>
@@ -148,12 +178,14 @@ interface ApiResponse {
 /** 解析 SSE 流：累积 content 增量回调界面，拼装分片到达的 tool_calls */
 async function readStream(
   body: ReadableStream<Uint8Array>,
-  onToken: (text: string) => void
+  onToken: (text: string) => void,
+  onReasoning?: (text: string) => void
 ): Promise<ApiResponse> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
   let content = ''
+  let reasoning = ''
   let usage: ApiResponse['usage']
   const calls = new Map<number, { id: string; name: string; arguments: string }>()
 
@@ -172,6 +204,12 @@ async function readStream(
         const chunk = JSON.parse(payload) as StreamChunk
         if (chunk.usage) usage = chunk.usage
         const delta = chunk.choices?.[0]?.delta
+        // 思考过程：DeepSeek/百炼用 reasoning_content，OpenRouter 等用 reasoning
+        const think = delta?.reasoning_content ?? delta?.reasoning
+        if (think) {
+          reasoning += think
+          onReasoning?.(think)
+        }
         if (delta?.content) {
           content += delta.content
           onToken(delta.content)
@@ -192,6 +230,7 @@ async function readStream(
       {
         message: {
           content: content || null,
+          reasoning_content: reasoning || null,
           tool_calls: [...calls.values()].map((c) => ({
             id: c.id || `call_${Math.random().toString(36).slice(2, 10)}`,
             function: { name: c.name, arguments: c.arguments }
@@ -207,6 +246,8 @@ interface StreamChunk {
   choices?: Array<{
     delta?: {
       content?: string
+      reasoning_content?: string
+      reasoning?: string
       tool_calls?: Array<{
         index: number
         id?: string

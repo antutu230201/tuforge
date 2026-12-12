@@ -1,11 +1,23 @@
-import { execFile } from 'node:child_process'
+import { exec, execFile } from 'node:child_process'
 import { readdir, readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { join, resolve, relative, sep } from 'node:path'
+import type { Dirent } from 'node:fs'
+import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path'
 import type { Tool } from '../types'
+import { isLocalUrl } from '../../shared/local-url'
+import { killTree } from '../background'
+import type { BackgroundTasks } from '../background'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '__pycache__'])
+const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '__pycache__', '.tuforge-checkpoints'])
+
+export interface ToolOptions {
+  /** 检查点备份目录；不传则放在工作区内的 .tuforge-checkpoints */
+  checkpointDir?: string
+  /** 后台任务管理器；提供后 run_command 支持 background 模式 */
+  background?: BackgroundTasks
+  /** 在内置浏览器里打开地址；不提供则 open_preview 提示不可用 */
+  openPreview?: (url: string) => void
+}
 
 function truncate(text: string): string {
   return text.length > MAX_OUTPUT
@@ -17,7 +29,8 @@ function truncate(text: string): string {
 export function resolveInWorkspace(workspace: string, target: string): string {
   const abs = resolve(workspace, target)
   const rel = relative(resolve(workspace), abs)
-  if (rel.startsWith('..' + sep) || rel === '..') {
+  // Windows 上跨盘符时 relative() 返回绝对路径而不是 .. 开头，必须单独拦截
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
     throw new Error(`路径越界，禁止访问工作区外文件: ${target}`)
   }
   return abs
@@ -25,7 +38,12 @@ export function resolveInWorkspace(workspace: string, target: string): string {
 
 async function walk(dir: string, base: string, out: string[], limit: number): Promise<void> {
   if (out.length >= limit) return
-  const entries = await readdir(dir, { withFileTypes: true })
+  let entries: Dirent[]
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return // 无权限或已删除的目录，跳过
+  }
   for (const e of entries) {
     if (out.length >= limit) return
     if (e.isDirectory()) {
@@ -36,24 +54,47 @@ async function walk(dir: string, base: string, out: string[], limit: number): Pr
   }
 }
 
-function git(workspace: string, args: string[]): Promise<string> {
-  return new Promise((resolvePromise) => {
+async function git(workspace: string, args: string[]): Promise<string> {
+  return new Promise((resolvePromise, reject) => {
     execFile('git', args, { cwd: workspace, timeout: 30_000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-      resolvePromise(err ? `git 失败: ${stderr || err.message}` : truncate(stdout) || '(无改动)')
+      if (err) reject(new Error(`git 失败: ${stderr || err.message}`))
+      else resolvePromise(truncate(stdout) || '(无改动)')
     })
   })
 }
 
-async function checkpoint(workspace: string, abs: string): Promise<void> {
+async function checkpoint(dir: string, workspace: string, abs: string): Promise<void> {
   try {
     const rel = relative(resolve(workspace), abs)
-    const dest = join(workspace, '.tuforge-checkpoints', new Date().toISOString().replace(/[:.]/g, '-'), rel)
+    const dest = join(dir, new Date().toISOString().replace(/[:.]/g, '-'), rel)
     await mkdir(dirname(dest), { recursive: true })
     await copyFile(abs, dest)
   } catch { /* 新文件无备份 */ }
 }
 
-export function createTools(workspace: string): Tool[] {
+/**
+ * 精确替换一段文本。replacement 用函数形式，避免 new_text 里的 $& $$ $` 被当成替换模式。
+ * 文件是 CRLF 时，把模型给的 LF 换行对齐成 CRLF 再匹配。
+ */
+export function applyEdit(content: string, oldText: string, newText: string): string {
+  const find = (needle: string): number => content.indexOf(needle)
+  const count = (needle: string): number => content.split(needle).length - 1
+  let needle = oldText
+  if (find(needle) < 0 && content.includes('\r\n')) {
+    const crlf = oldText.replace(/\r?\n/g, '\r\n')
+    if (find(crlf) >= 0) {
+      needle = crlf
+      newText = newText.replace(/\r?\n/g, '\r\n')
+    }
+  }
+  const hits = count(needle)
+  if (hits === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
+  if (hits > 1) throw new Error(`old_text 出现 ${hits} 次不唯一，请提供更多上下文`)
+  return content.replace(needle, () => newText)
+}
+
+export function createTools(workspace: string, options: ToolOptions = {}): Tool[] {
+  const checkpointDir = options.checkpointDir ?? join(workspace, '.tuforge-checkpoints')
   return [
     {
       name: 'update_plan',
@@ -142,12 +183,9 @@ export function createTools(workspace: string): Tool[] {
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
         const content = await readFile(abs, 'utf8')
-        const oldText = String(args.old_text)
-        const count = content.split(oldText).length - 1
-        if (count === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
-        if (count > 1) throw new Error(`old_text 出现 ${count} 次不唯一，请提供更多上下文`)
-        await checkpoint(workspace, abs)
-        await writeFile(abs, content.replace(oldText, String(args.new_text)), 'utf8')
+        const next = applyEdit(content, String(args.old_text), String(args.new_text))
+        await checkpoint(checkpointDir, workspace, abs)
+        await writeFile(abs, next, 'utf8')
         return `已编辑 ${args.path}`
       }
     },
@@ -162,9 +200,11 @@ export function createTools(workspace: string): Tool[] {
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
-        await checkpoint(workspace, abs)
-        await writeFile(abs, String(args.content), 'utf8')
-        return `已写入 ${args.path}（${String(args.content).length} 字符）`
+        const content = String(args.content)
+        await checkpoint(checkpointDir, workspace, abs)
+        await mkdir(dirname(abs), { recursive: true })
+        await writeFile(abs, content, 'utf8')
+        return `已写入 ${args.path}（${content.length} 字符）`
       }
     },
     {
@@ -184,26 +224,92 @@ export function createTools(workspace: string): Tool[] {
     },
     {
       name: 'run_command',
-      description: '在工作区执行命令（如跑测试、构建）。有超时和输出截断。',
+      description:
+        '在工作区执行命令（如跑测试、构建）。有超时和输出截断。' +
+        '开发服务器、watch 这类不会自己退出的命令必须设 background=true，在后台启动后用 read_output 读输出。',
       parameters: {
         type: 'object',
-        properties: { command: { type: 'string' }, timeout_ms: { type: 'number' } },
+        properties: {
+          command: { type: 'string' },
+          timeout_ms: { type: 'number' },
+          background: { type: 'boolean', description: 'true 则后台启动并立即返回任务号' }
+        },
         required: ['command']
       },
       requiresApproval: true,
-      execute: async (args) => {
+      execute: async (args, signal) => {
+        const command = String(args.command)
+        if (args.background) {
+          if (!options.background) throw new Error('当前环境不支持后台任务，请去掉 background 参数')
+          const task = options.background.start(command, workspace)
+          return `已在后台启动（任务 ${task.id}）：${command}\n用 read_output 读取输出，用 stop_task 结束它。`
+        }
         const timeout = Math.min(Number(args.timeout_ms ?? 60_000), 300_000)
-        return new Promise((resolvePromise) => {
-          execFile(
-            process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
-            process.platform === 'win32' ? ['/c', String(args.command)] : ['-c', String(args.command)],
-            { cwd: workspace, timeout, maxBuffer: 10 * 1024 * 1024 },
+        return new Promise((resolvePromise, reject) => {
+          let timedOut = false
+          // exec 把整条命令交给系统 shell，命令里的引号原样保留
+          const child = exec(
+            command,
+            { cwd: workspace, maxBuffer: 10 * 1024 * 1024, encoding: 'utf8', windowsHide: true },
             (err, stdout, stderr) => {
+              clearTimeout(timer)
+              signal?.removeEventListener('abort', onAbort)
               const out = truncate([stdout, stderr].filter(Boolean).join('\n'))
-              resolvePromise(err ? `退出码非零。输出:\n${out}` : out || '(无输出，执行成功)')
+              if (!err) resolvePromise(out || '(无输出，执行成功)')
+              else if (signal?.aborted) reject(new Error(`命令已被用户停止。输出:\n${out || '(没有输出)'}`))
+              else if (timedOut) reject(new Error(`命令超时被终止（上限 ${Math.round(timeout / 1000)} 秒）。输出:\n${out || '(没有输出)'}`))
+              else reject(new Error(`退出码非零（${err.code ?? '未知'}）。${out ? `输出:\n${out}` : '命令没有任何输出。'}`))
             }
           )
+          // 超时和停止都连同子进程树一起结束：只杀 shell 的话，它启动的 node 等进程会变成孤儿继续占着端口
+          const onKill = (): void => killTree(child.pid)
+          const timer = setTimeout(() => {
+            timedOut = true
+            onKill()
+          }, timeout)
+          const onAbort = (): void => onKill()
+          signal?.addEventListener('abort', onAbort, { once: true })
         })
+      }
+    },
+    {
+      name: 'read_output',
+      description: '读取后台任务自上次读取以来的新输出（如开发服务器的日志）。',
+      parameters: {
+        type: 'object',
+        properties: { task_id: { type: 'number' }, wait_ms: { type: 'number', description: '没有新输出时最多等多久，默认 2000' } },
+        required: ['task_id']
+      },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.background) throw new Error('当前环境不支持后台任务')
+        const out = await options.background.read(Number(args.task_id), Number(args.wait_ms ?? 2000))
+        if (!out) throw new Error('后台任务不存在')
+        const body = out.output || '(暂无新输出)'
+        return out.running ? `${body}\n[任务仍在运行]` : `${body}\n[任务已结束，退出码 ${out.exitCode}]`
+      }
+    },
+    {
+      name: 'stop_task',
+      description: '结束后台任务（如开发服务器）。',
+      parameters: { type: 'object', properties: { task_id: { type: 'number' } }, required: ['task_id'] },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.background) throw new Error('当前环境不支持后台任务')
+        return (await options.background.stop(Number(args.task_id))) ? `已结束后台任务 ${args.task_id}` : '后台任务不存在或已结束'
+      }
+    },
+    {
+      name: 'open_preview',
+      description: '在应用的内置浏览器面板里打开地址，用来预览本地开发服务器。只接受 localhost / 127.0.0.1 地址。',
+      parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.openPreview) return '当前环境没有内置浏览器面板'
+        const url = String(args.url)
+        if (!isLocalUrl(url)) throw new Error('只能预览本机地址（localhost / 127.0.0.1）')
+        options.openPreview(url)
+        return `已在内置浏览器打开 ${url}`
       }
     }
   ]
