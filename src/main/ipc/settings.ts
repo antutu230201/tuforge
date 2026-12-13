@@ -8,6 +8,8 @@ import type { Settings } from '../../shared/types'
 import { MOCK_ID } from '../../agent/providers/mock'
 import { loadSettings, publicSettings, saveSettings } from '../store'
 import type { AppContext } from '../context'
+import { transcribeAudio } from '../../agent/transcribe'
+import { listExtensions } from '../../agent/extensions'
 import { handle, requireString, trustMainWindow } from './util'
 
 /** 从 cc-switch / Claude Code / Codex 的现有配置里读服务商信息（只读本地文件） */
@@ -67,6 +69,21 @@ export function registerSettingsIpc(ctx: AppContext): void {
   })
 
   handle(trusted, 'settings:import-ccswitch', () => importExistingConfig())
+
+  /** 语音转写：走当前服务商的 OpenAI 兼容 /audio/transcriptions，Key 只在主进程里 */
+  handle(trusted, 'voice:transcribe', async (audioBase64: string, mimeType: string) => {
+    const s = loadSettings(ctx.settingsFile)
+    if (s.preset === MOCK_ID) throw new Error('离线演示模式没有语音转写。切到真实服务商并填好 Key，或用系统输入法的语音输入。')
+    const audio = Buffer.from(requireString(audioBase64, '录音'), 'base64')
+    if (audio.length > 25 * 1024 * 1024) throw new Error('录音太长了，控制在一分钟以内再试。')
+    return transcribeAudio({
+      baseUrl: s.baseUrl, apiKey: s.apiKey, model: s.voiceModel || 'whisper-1',
+      audio, mimeType: requireString(mimeType, '录音格式'), fetchImpl: ctx.fetch
+    })
+  })
+
+  /** 插件清单：当前工作区会加载的 Skills / MCP（只读配置，不启动子进程） */
+  handle(trusted, 'extensions:list', () => listExtensions(loadSettings(ctx.settingsFile).workspace))
 
   handle(trusted, 'workspace:pick', async () => {
     const win = ctx.getWindow()
