@@ -13,11 +13,12 @@ import { TerminalPanel } from './TerminalPanel'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
-export function PanelHost({ panel, thread, settings, prefs, browserRequest, automationSeed, onClose, onToast, onInsertText, onSendToAgent, onAutomationSeedConsumed }: {
+export function PanelHost({ panel, thread, settings, prefs, onUpdatePrefs, browserRequest, automationSeed, onClose, onToast, onInsertText, onSendToAgent, onAutomationSeedConsumed }: {
   panel: Panel
   thread: ThreadData
   settings: Settings
   prefs: Prefs
+  onUpdatePrefs: (patch: Partial<Prefs>) => void
   browserRequest: BrowserRequest | null
   automationSeed: { prompt: string; sessionId: string } | null
   onClose: () => void
@@ -40,6 +41,6 @@ export function PanelHost({ panel, thread, settings, prefs, browserRequest, auto
     case 'automations':
       return <AutomationPanel thread={thread} seed={automationSeed} onSeedConsumed={onAutomationSeedConsumed} onClose={onClose} onToast={onToast} />
     case 'cost':
-      return <CostPanel onClose={onClose} onToast={onToast} />
+      return <CostPanel onClose={onClose} onToast={onToast} prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
   }
 }

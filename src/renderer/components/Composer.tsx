@@ -1,7 +1,7 @@
 // 输入框：发消息、排队追问、@ 引用文件、/ 命令、图片附件、工作环境和模式开关。
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
 import {
-  ArrowUp, FolderRoot, GitBranch, ListChecks, Mic, MoonStar, Paperclip, ShieldAlert, ShieldCheck, Square, X, Clock
+  ArrowUp, Columns3, FolderRoot, GitBranch, LayoutTemplate, ListChecks, Mic, MoonStar, Paperclip, ShieldAlert, ShieldCheck, Square, Trash2, X, Clock
 } from 'lucide-react'
 import type { IsolationMode, Settings } from '../../shared/types'
 import type { FollowUp } from '../logic/threads'
@@ -10,6 +10,8 @@ import { api, errorMessage } from '../api'
 import { ModelPicker } from './ModelPicker'
 import { useI18n } from '../i18n'
 import { Popover } from './ui'
+import { PRESET_OPTIONS } from '../presets'
+import { builtinTemplates, type TaskTemplate } from '../logic/templates'
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 const FILE_MENU_LIMIT = 8
@@ -27,7 +29,7 @@ type Menu =
 type ToastLevel = 'info' | 'success' | 'error'
 
 export function Composer({ value, onChange, onSend, onStop, busy, followUps, onUnqueue, isolation, isolationLocked, onIsolationChange,
-  settings, onSaveSettings, planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval
+  settings, onSaveSettings, planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval, onParallel, customTemplates, onSaveTemplate, onDeleteTemplate
 }: {
   value: string
   onChange: (value: string) => void
@@ -55,6 +57,11 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   onToast: (message: string, level?: ToastLevel) => void
   /** 有等你确认的调用时才传：空输入框里的回车 / Esc 就是允许 / 拒绝 */
   onApproval?: (ok: boolean) => void
+  /** 并行派发：同一任务发给选中的 2–3 个模型 */
+  onParallel: (models: string[]) => void
+  customTemplates: TaskTemplate[]
+  onSaveTemplate: (name: string, text: string) => void
+  onDeleteTemplate: (id: string) => void
 }): React.JSX.Element {
   const { lang, t } = useI18n()
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -70,6 +77,13 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   // 工作区文件列表：第一次打 @ 时去拿，之后复用
   const filesRef = useRef<string[] | null>(null)
   const canSend = Boolean(value.trim()) || Boolean(image)
+  const [parallelOpen, setParallelOpen] = useState(false)
+  const [parallelModels, setParallelModels] = useState<string[]>([])
+  const [templatesOpen, setTemplatesOpen] = useState(false)
+  const [templateName, setTemplateName] = useState('')
+  const modelOptions = [...new Set([settings.model, ...PRESET_OPTIONS.map((o) => o.model)].filter(Boolean))]
+  const toggleModel = (model: string): void =>
+    setParallelModels((prev) => (prev.includes(model) ? prev.filter((m) => m !== model) : prev.length >= 3 ? prev : [...prev, model]))
 
   useEffect(() => () => { recorderRef.current?.stream.getTracks().forEach((t) => t.stop()) }, [])
 
@@ -362,6 +376,71 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
               onClick={() => onPermissionMode(auto ? 'ask' : 'auto')}>
               {auto ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}{auto ? t('composer.autoRun') : t('composer.askEach')}
             </button>
+            <span className="composer-pop-wrap">
+              <button type="button" className={`pill ${parallelOpen ? 'pill-on' : ''}`} data-testid="parallel-btn" title={t('parallel.title')}
+                aria-haspopup="menu" aria-expanded={parallelOpen} onClick={() => { setParallelOpen((v) => !v); setTemplatesOpen(false) }}>
+                <Columns3 size={13} />{t('parallel.button')}
+              </button>
+              {parallelOpen && (
+                <Popover onClose={() => setParallelOpen(false)} up boundaryRef={wrapRef} className="parallel-menu">
+                  <div className="menu-heading">{t('parallel.pick')}</div>
+                  {modelOptions.map((model) => (
+                    <button key={model} type="button" role="menuitemcheckbox" aria-checked={parallelModels.includes(model)}
+                      data-testid={`parallel-model-${model}`}
+                      className={`menu-item ${parallelModels.includes(model) ? 'menu-item-selected' : ''}`}
+                      onClick={() => toggleModel(model)}>
+                      <span className="menu-text">{model}</span>
+                      <span className="menu-hint">{parallelModels.includes(model) ? '✓' : ''}</span>
+                    </button>
+                  ))}
+                  <button type="button" className="btn btn-primary parallel-dispatch" data-testid="parallel-dispatch"
+                    disabled={parallelModels.length < 2}
+                    onClick={() => {
+                      if (!value.trim()) { onToast(t('parallel.needText'), 'info'); return }
+                      setParallelOpen(false)
+                      onParallel(parallelModels)
+                    }}>
+                    {t('parallel.dispatch', { count: parallelModels.length })}
+                  </button>
+                </Popover>
+              )}
+            </span>
+            <span className="composer-pop-wrap">
+              <button type="button" className={`pill ${templatesOpen ? 'pill-on' : ''}`} data-testid="templates-btn" title={t('templates.title')}
+                aria-haspopup="menu" aria-expanded={templatesOpen} onClick={() => { setTemplatesOpen((v) => !v); setParallelOpen(false) }}>
+                <LayoutTemplate size={13} />{t('templates.button')}
+              </button>
+              {templatesOpen && (
+                <Popover onClose={() => setTemplatesOpen(false)} up boundaryRef={wrapRef} className="templates-menu">
+                  <div className="menu-heading">{t('templates.builtin')}</div>
+                  {builtinTemplates(lang).map((tpl) => (
+                    <button key={tpl.id} type="button" role="menuitem" className="menu-item" data-testid={`template-${tpl.id}`}
+                      onClick={() => { onChange(tpl.text); setTemplatesOpen(false); inputRef.current?.focus() }}>
+                      <span className="menu-text">{tpl.name}</span>
+                    </button>
+                  ))}
+                  {customTemplates.length > 0 && <div className="menu-heading">{t('templates.custom')}</div>}
+                  {customTemplates.map((tpl) => (
+                    <span key={tpl.id} className="template-row">
+                      <button type="button" role="menuitem" className="menu-item" data-testid={`template-custom-${tpl.id}`}
+                        onClick={() => { onChange(tpl.text); setTemplatesOpen(false); inputRef.current?.focus() }}>
+                        <span className="menu-text">{tpl.name}</span>
+                      </button>
+                      <button type="button" className="icon-btn icon-btn-xs" aria-label={t('common.delete')} data-testid={`template-delete-${tpl.id}`}
+                        onClick={() => onDeleteTemplate(tpl.id)}><Trash2 size={12} /></button>
+                    </span>
+                  ))}
+                  <div className="template-save">
+                    <input value={templateName} placeholder={t('templates.namePlaceholder')} data-testid="template-name"
+                      onChange={(e) => setTemplateName(e.target.value)} />
+                    <button type="button" className="btn" data-testid="template-save" disabled={!templateName.trim() || !value.trim()}
+                      onClick={() => { onSaveTemplate(templateName.trim(), value); setTemplateName(''); onToast(t('templates.saved'), 'success') }}>
+                      {t('templates.saveCurrent')}
+                    </button>
+                  </div>
+                </Popover>
+              )}
+            </span>
           </div>
           <div className="composer-send">
             <ModelPicker settings={settings} onSave={onSaveSettings} onToast={onToast} />

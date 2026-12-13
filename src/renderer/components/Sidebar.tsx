@@ -3,7 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, Folder, Moon, Pencil, Pin, PinOff, Plus, Search, Settings, Sun, Trash2, Wallet, X, CalendarClock
 } from 'lucide-react'
-import type { ThreadData } from '../logic/threads'
+import { matchesStatus, statusCounts, type StatusFilter, type ThreadData } from '../logic/threads'
 import { StatusDot } from './Message'
 import { basename, formatMoney } from '../logic/format'
 import { Popover } from './ui'
@@ -65,6 +65,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
   }, [workspace])
 
   const [picking, setPicking] = useState(false)
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const pickerWrap = useRef<HTMLDivElement>(null)
 
   if (collapsed) {
@@ -79,8 +80,9 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
     )
   }
 
+  const counts = statusCounts(threads)
   const keyword = query.trim().toLowerCase()
-  const visible = threads.filter((t) => !keyword || t.title.toLowerCase().includes(keyword))
+  const visible = threads.filter((t) => matchesStatus(t, statusFilter) && (!keyword || t.title.toLowerCase().includes(keyword)))
   const pinned = visible.filter((t) => t.pinned)
   const rest = visible.filter((t) => !t.pinned)
   const now = Date.now()
@@ -127,6 +129,16 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
           <CalendarClock size={15} /><span>{t('common.automations')}</span>
           {automationCount > 0 && <span className="count-badge" data-testid="automation-count">{automationCount}</span>}
         </button>
+        <div className="status-summary" data-testid="status-summary" role="group" aria-label={t('status.all')}>
+          {(['all', 'running', 'awaiting', 'done', 'blocked'] as StatusFilter[]).map((filter) => (
+            <button key={filter} type="button" data-testid={`status-filter-${filter}`}
+              className={`status-chip ${statusFilter === filter ? 'status-chip-on' : ''}`}
+              aria-pressed={statusFilter === filter}
+              onClick={() => setStatusFilter(filter)}>
+              {t(`status.${filter}`)} {counts[filter]}
+            </button>
+          ))}
+        </div>
         <label className="search-box">
           <Search size={14} />
           <input value={query} placeholder={t('sidebar.searchTasks')} aria-label={t('sidebar.searchTasks')} onChange={(event) => onQuery(event.target.value)} />
@@ -215,6 +227,7 @@ function ThreadRow({ thread, active, onSelect, onTogglePin, onRename, onRemove }
         <span className="thread-dot"><StatusDot status={status} pulse={urgent} /></span>
         <span className="thread-title">{thread.draft && thread.title === '新任务' ? t('sidebar.newTask') : thread.title}</span>
         {thread.isolation === 'worktree' && <span className="thread-tag" title={t('sidebar.worktreeTagTitle')}>{t('common.worktree')}</span>}
+        {thread.parallelGroupId && <span className="thread-tag thread-tag-parallel" title={thread.model ?? ''}>{t('parallel.tag')}{thread.model ? ` · ${thread.model}` : ''}</span>}
       </button>
       {/* 未读的点常驻在右边缘：放进悬停才出现的操作组里等于没标 */}
       {thread.unread && <span className="unread-dot" title={t('sidebar.unread')} />}

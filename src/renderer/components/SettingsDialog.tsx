@@ -1,7 +1,7 @@
 // 设置页：模型、项目、工作树、外观、数据与关于。改了就存，不用点保存。
 import { useEffect, useState } from 'react'
 import {
-  Brain, Check, CircleAlert, CloudUpload, FolderOpen, GitBranch, KeyRound, Palette, Server, Sparkles, Store, Wallet
+  Brain, Check, CircleAlert, CloudUpload, FolderOpen, GitBranch, Keyboard, KeyRound, Palette, Server, Sparkles, Store, Wallet
 } from 'lucide-react'
 import type { MarketplaceItem, ReasoningEffort, Settings, SyncResult } from '../../shared/types'
 import { api, errorMessage } from '../api'
@@ -12,8 +12,9 @@ import { Dialog, DialogBody, Field, SectionTitle, Switch } from './ui'
 import { MockNotice } from './MockNotice'
 import { localizeKnownText, useI18n, type Language, type StringKey } from '../i18n'
 import type { ExtensionInfo } from '../../agent/extensions'
+import { CUSTOMIZABLE, comboOf, defaultKeys, effectiveKeys, formatKeys, shortcutConflict, shortcutsFor, type ShortcutAction } from '../logic/shortcuts'
 
-type Tab = 'model' | 'project' | 'worktree' | 'appearance' | 'plugins' | 'sync' | 'about'
+type Tab = 'model' | 'project' | 'worktree' | 'appearance' | 'plugins' | 'sync' | 'shortcuts' | 'about'
 type ToastLevel = 'info' | 'success' | 'error'
 
 const TABS: Array<{ id: Tab; icon: React.JSX.Element }> = [
@@ -23,6 +24,7 @@ const TABS: Array<{ id: Tab; icon: React.JSX.Element }> = [
   { id: 'appearance', icon: <Palette size={15} /> },
   { id: 'plugins', icon: <Store size={15} /> },
   { id: 'sync', icon: <CloudUpload size={15} /> },
+  { id: 'shortcuts', icon: <Keyboard size={15} /> },
   { id: 'about', icon: <Sparkles size={15} /> }
 ]
 
@@ -294,6 +296,7 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
             <GistSync settings={settings} prefs={prefs} onSave={onSave} onUpdatePrefs={onUpdatePrefs} onToast={onToast} />
           )}
 
+          {tab === 'shortcuts' && <ShortcutsSettings prefs={prefs} onUpdatePrefs={onUpdatePrefs} onToast={onToast} />}
           {tab === 'about' && (
             <>
               <SectionTitle>{t('common.costButler')}</SectionTitle>
@@ -586,6 +589,72 @@ function UpdateCheck(): React.JSX.Element {
       <button type="button" className="btn btn-ghost" data-testid="check-update" disabled={state === 'checking'} onClick={() => { void check() }}>
         {state === 'checking' ? t('settings.checkingUpdate') : t('settings.checkUpdate')}
       </button>
+    </div>
+  )
+}
+
+/** 快捷键自定义：点修改后按组合键，冲突拒绝 */
+function ShortcutsSettings({ prefs, onUpdatePrefs, onToast }: {
+  prefs: Prefs
+  onUpdatePrefs: (patch: Partial<Prefs>) => void
+  onToast: (message: string, level?: ToastLevel) => void
+}): React.JSX.Element {
+  const { lang, t } = useI18n()
+  const [capturing, setCapturing] = useState<ShortcutAction | null>(null)
+  const defs = shortcutsFor(lang, prefs.shortcutOverrides)
+  const labelOf = (action: ShortcutAction): string => defs.find((d) => d.action === action)?.label ?? action
+
+  useEffect(() => {
+    if (!capturing) return
+    const onKey = (event: KeyboardEvent): void => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') { setCapturing(null); return }
+      const combo = comboOf(event)
+      if (!combo) return
+      if (!combo.startsWith('Ctrl')) { onToast(t('shortcuts.needModifier'), 'error'); return }
+      const conflict = shortcutConflict(capturing, combo, prefs.shortcutOverrides)
+      if (conflict) {
+        onToast(t('shortcuts.conflict', { keys: formatKeys(combo), label: labelOf(conflict) }), 'error')
+        setCapturing(null)
+        return
+      }
+      const overrides = { ...prefs.shortcutOverrides }
+      if (combo === defaultKeys(capturing)) delete overrides[capturing]
+      else overrides[capturing] = combo
+      onUpdatePrefs({ shortcutOverrides: overrides })
+      setCapturing(null)
+      onToast(t('shortcuts.saved'), 'success')
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capturing, prefs.shortcutOverrides])
+
+  return (
+    <div data-testid="shortcuts-settings">
+      <SectionTitle>{t('shortcuts.customTitle')}</SectionTitle>
+      <p className="field-hint">{t('shortcuts.customHint')}</p>
+      {CUSTOMIZABLE.map((action) => (
+        <div key={action} className="shortcut-row" data-testid={`shortcut-row-${action}`}>
+          <span className="shortcut-label">{labelOf(action)}</span>
+          <kbd className="kbd">{formatKeys(effectiveKeys(action, prefs.shortcutOverrides))}</kbd>
+          <button type="button" className="btn" data-testid={`shortcut-change-${action}`}
+            onClick={() => setCapturing(action)}>
+            {capturing === action ? t('shortcuts.pressKey') : t('shortcuts.change')}
+          </button>
+          {prefs.shortcutOverrides[action] && (
+            <button type="button" className="btn btn-ghost" data-testid={`shortcut-reset-${action}`}
+              onClick={() => {
+                const overrides = { ...prefs.shortcutOverrides }
+                delete overrides[action]
+                onUpdatePrefs({ shortcutOverrides: overrides })
+              }}>{t('shortcuts.reset')}</button>
+          )}
+        </div>
+      ))}
+      <button type="button" className="btn" data-testid="shortcut-reset-all"
+        onClick={() => onUpdatePrefs({ shortcutOverrides: {} })}>{t('shortcuts.resetAll')}</button>
     </div>
   )
 }

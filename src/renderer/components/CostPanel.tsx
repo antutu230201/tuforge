@@ -6,7 +6,9 @@ import type { CostDay } from '../../shared/types'
 import { api, errorMessage } from '../api'
 import { formatMoney, formatTokens } from '../logic/format'
 import { PanelShell } from './PanelShell'
-import { useI18n, type Translator } from '../i18n'
+import { useI18n, type StringKey, type Translator } from '../i18n'
+import type { Prefs } from '../prefs'
+import { quotaStatus, type QuotaPlan } from '../logic/quota'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
@@ -71,7 +73,7 @@ function DiscountCard({ discount }: { discount: DiscountWindowInfo | null }): Re
   )
 }
 
-export function CostPanel({ onClose, onToast }: { onClose: () => void; onToast: (message: string, level?: ToastLevel) => void }): React.JSX.Element {
+export function CostPanel({ onClose, onToast, prefs, onUpdatePrefs }: { onClose: () => void; onToast: (message: string, level?: ToastLevel) => void; prefs: Prefs; onUpdatePrefs: (patch: Partial<Prefs>) => void }): React.JSX.Element {
   const { lang, t } = useI18n()
   const [summary, setSummary] = useState<Summary | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
@@ -151,6 +153,8 @@ export function CostPanel({ onClose, onToast }: { onClose: () => void; onToast: 
           ))}
         </>
       )}
+      <div className="section-title"><span>{t('quota.title')}</span></div>
+      <QuotaSection prefs={prefs} onUpdatePrefs={onUpdatePrefs} />
       <div className="section-title"><span>{t('cost.nightDiscount')}</span></div>
       <DiscountCard discount={summary?.discount ?? null} />
       <div className="section-title"><span>{t('common.costButler')}</span></div>
@@ -161,5 +165,60 @@ export function CostPanel({ onClose, onToast }: { onClose: () => void; onToast: 
         <Wallet size={14} />{t('common.costButlerToMcp')}
       </button>
     </PanelShell>
+  )
+}
+
+/** 额度：手填总量/已用，进度条 + 时间进度竖线，超 80% 提醒 */
+function QuotaSection({ prefs, onUpdatePrefs }: { prefs: Prefs; onUpdatePrefs: (patch: Partial<Prefs>) => void }): React.JSX.Element {
+  const { lang, t } = useI18n()
+  const update = (id: string, patch: Partial<QuotaPlan>): void => {
+    onUpdatePrefs({ quotaPlans: prefs.quotaPlans.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan)) })
+  }
+  const num = (value: string): number => Math.max(0, Number(value.replace(/[^\d.]/g, '')) || 0)
+  return (
+    <div data-testid="quota-section">
+      <p className="cost-muted">{t('quota.hint')}</p>
+      {prefs.quotaPlans.map((plan) => {
+        const status = quotaStatus(plan)
+        const label = plan.labelKey.startsWith('quota.') ? t(plan.labelKey as StringKey) : plan.labelKey
+        return (
+          <div key={plan.id} className="quota" data-testid={`quota-${plan.id}`}>
+            <div className="budget-head">
+              <span>{label}</span>
+              <span className={status.level !== 'ok' ? 'budget-over' : ''}>
+                {t('quota.usedPercent', { percent: Math.round(status.ratio * 100) })} · {t('quota.remaining', { amount: formatTokens(status.remaining, lang), percent: Math.round(status.remainingRatio * 100) })}
+              </span>
+            </div>
+            <div className="quota-bar">
+              <span className={`budget-fill budget-${status.level === 'ok' ? 'ok' : status.level === 'warn' ? 'warn' : 'exceeded'}`}
+                style={{ width: `${Math.min(100, status.ratio * 100)}%` }} />
+              {status.timeRatio !== null && (
+                <span className="quota-time-line" style={{ left: `${status.timeRatio * 100}%` }}
+                  title={t('quota.timePercent', { percent: Math.round(status.timeRatio * 100) })} />
+              )}
+            </div>
+            {status.level !== 'ok' && <p className="quota-warn" data-testid={`quota-warn-${plan.id}`}>{t('quota.warn')}</p>}
+            <div className="quota-fields">
+              <label>{t('quota.total')}
+                <input data-testid={`quota-total-${plan.id}`} inputMode="numeric" defaultValue={plan.total} key={`t${plan.total}`}
+                  onBlur={(e) => update(plan.id, { total: num(e.target.value) })} />
+              </label>
+              <label>{t('quota.used')}
+                <input data-testid={`quota-used-${plan.id}`} inputMode="numeric" defaultValue={plan.used} key={`u${plan.used}`}
+                  onBlur={(e) => update(plan.id, { used: num(e.target.value) })} />
+              </label>
+              <label>{t('quota.periodEnd')}
+                <input data-testid={`quota-end-${plan.id}`} type="date"
+                  defaultValue={plan.periodEnd ? new Date(plan.periodEnd).toISOString().slice(0, 10) : ''}
+                  onChange={(e) => {
+                    const end = e.target.value ? new Date(`${e.target.value}T23:59:59`).getTime() : undefined
+                    update(plan.id, { periodEnd: end, periodStart: plan.periodStart ?? Date.now() })
+                  }} />
+              </label>
+            </div>
+          </div>
+        )
+      })}
+    </div>
   )
 }

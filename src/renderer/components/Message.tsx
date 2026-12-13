@@ -214,3 +214,27 @@ export function StatusDot({ status, pulse = false }: { status: 'running' | 'awai
   const kind = status === 'awaiting' ? 'awaiting' : status === 'blocked' ? 'blocked' : 'done'
   return <span className={`status-dot status-${kind} ${pulse ? 'pulse' : ''}`} aria-label={status === 'awaiting' ? t('chat.statusAwaiting') : status === 'blocked' ? t('chat.statusBlocked') : t('common.done')} />
 }
+
+/** 上下文压缩可视化：前后 token 条、保留了什么，摘要可展开 */
+export function CompactCard({ item }: { item: Extract<ChatItem, { kind: 'compact' }> }): React.JSX.Element {
+  const { lang, t } = useI18n()
+  const ratio = item.before > 0 ? Math.min(100, Math.round((item.after / item.before) * 100)) : 100
+  const note = item.summarized > 0
+    ? t('chat.compactSummaryNote', { count: item.summarized })
+    : item.truncated > 0 ? t('chat.compactTruncateNote', { count: item.truncated }) : ''
+  return (
+    <div className="compact-card" data-testid="compact-card">
+      <div className="compact-head"><Info size={13} /><b>{t('chat.compactTitle')}</b></div>
+      <div className="compact-bar" role="img" aria-label={`${item.before} → ${item.after}`}>
+        <span className="compact-bar-fill" style={{ width: `${ratio}%` }} />
+      </div>
+      <p>{t('chat.compactDetail', { before: formatTokens(item.before, lang), after: formatTokens(item.after, lang), kept: item.kept, summaryNote: note })}</p>
+      {item.summary && (
+        <details className="compact-summary">
+          <summary>{t('chat.compactViewSummary')}<ChevronRight size={12} /></summary>
+          <Markdown text={item.summary} className="summary-body" />
+        </details>
+      )}
+    </div>
+  )
+}

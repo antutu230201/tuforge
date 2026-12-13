@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDown, ShieldAlert } from 'lucide-react'
 import type { Approval } from '../logic/threads'
 import type { ChatItem } from '../logic/chat-items'
-import { AssistantMessage, ErrorRow, NoticeRow, PlanCard, SummaryCard, ToolRow, UsageRow, UserMessage } from './Message'
+import { AssistantMessage, CompactCard, ErrorRow, NoticeRow, PlanCard, SummaryCard, ToolRow, UsageRow, UserMessage } from './Message'
 import { Kbd } from './ui'
 import { useI18n, type StringKey } from '../i18n'
 
@@ -76,6 +76,8 @@ export function ChatView({ items, empty, onRetry, children }: {
                 discounted={item.cost.discounted} priced={item.cost.priced} seconds={item.seconds} />
             case 'summary':
               return <SummaryCard key={item.id} text={item.text} />
+            case 'compact':
+              return <CompactCard key={item.id} item={item} />
           }
         })}
         {children}
