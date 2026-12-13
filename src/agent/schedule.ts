@@ -4,6 +4,10 @@ import type { Schedule } from '../shared/types'
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEKDAY_NAMES_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+/** 界面语言。引擎层不 import 界面层，这里只认这两个值；文案和渲染层语言包的 schedule.* 保持一致 */
+export type ScheduleLanguage = 'zh' | 'en'
 
 function parseTime(time: string): { hour: number; minute: number } | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(time.trim())
@@ -84,32 +88,36 @@ export function isValidSchedule(schedule: Schedule): boolean {
 }
 
 /** 把计划说成人话："每 30 分钟" "每天 09:00" "每周一 09:00" "12 月 14 日 09:00（仅一次）" */
-export function describeSchedule(schedule: Schedule): string {
+export function describeSchedule(schedule: Schedule, lang: ScheduleLanguage = 'zh'): string {
   switch (schedule.kind) {
     case 'once': {
       const d = new Date(schedule.at)
-      if (Number.isNaN(d.getTime())) return '时间无效'
-      return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${formatClock(d.getTime())}（仅一次）`
+      if (Number.isNaN(d.getTime())) return lang === 'en' ? 'Invalid time' : '时间无效'
+      return lang === 'en'
+        ? `${d.getMonth() + 1}/${d.getDate()} ${formatClock(d.getTime())} (once)`
+        : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${formatClock(d.getTime())}（仅一次）`
     }
     case 'interval':
-      return `每 ${Math.max(1, schedule.minutes)} 分钟`
+      return lang === 'en' ? `Every ${Math.max(1, schedule.minutes)} minutes` : `每 ${Math.max(1, schedule.minutes)} 分钟`
     case 'daily':
-      return `每天 ${schedule.time}`
+      return lang === 'en' ? `Daily at ${schedule.time}` : `每天 ${schedule.time}`
     case 'weekly':
-      return `每${WEEKDAY_NAMES[schedule.weekday] ?? '周?'} ${schedule.time}`
+      return lang === 'en'
+        ? `Every ${WEEKDAY_NAMES_EN[schedule.weekday] ?? 'weekday?'} at ${schedule.time}`
+        : `每${WEEKDAY_NAMES[schedule.weekday] ?? '周?'} ${schedule.time}`
   }
 }
 
 /** 下次运行的相对说法："3 分钟后" "2 小时后" "明天 09:00" "12-15 09:00" */
-export function formatNextRun(ts: number, now = Date.now()): string {
+export function formatNextRun(ts: number, now = Date.now(), lang: ScheduleLanguage = 'zh'): string {
   const diff = ts - now
-  if (diff <= MINUTE) return '即将运行'
-  if (diff < 60 * MINUTE) return `${Math.round(diff / MINUTE)} 分钟后`
-  if (diff < 12 * 60 * MINUTE) return `${Math.floor(diff / (60 * MINUTE))} 小时后`
+  if (diff <= MINUTE) return lang === 'en' ? 'Running soon' : '即将运行'
+  if (diff < 60 * MINUTE) return lang === 'en' ? `in ${Math.round(diff / MINUTE)} min` : `${Math.round(diff / MINUTE)} 分钟后`
+  if (diff < 12 * 60 * MINUTE) return lang === 'en' ? `in ${Math.floor(diff / (60 * MINUTE))} h` : `${Math.floor(diff / (60 * MINUTE))} 小时后`
   const d = new Date(ts)
   const tomorrow = new Date(now)
   tomorrow.setDate(tomorrow.getDate() + 1)
-  if (d.toDateString() === tomorrow.toDateString()) return `明天 ${formatClock(ts)}`
+  if (d.toDateString() === tomorrow.toDateString()) return lang === 'en' ? `Tomorrow ${formatClock(ts)}` : `明天 ${formatClock(ts)}`
   if (d.getFullYear() === new Date(now).getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${formatClock(ts)}`
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${formatClock(ts)}`
 }
