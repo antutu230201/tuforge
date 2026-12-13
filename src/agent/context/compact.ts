@@ -42,8 +42,8 @@ export async function summarizeHistory(
   provider: ModelProvider,
   messages: Message[],
   keepRecent = 6
-): Promise<Message[]> {
-  if (messages.length <= keepRecent + 2) return messages
+): Promise<{ messages: Message[]; summary: string; summarized: number }> {
+  if (messages.length <= keepRecent + 2) return { messages, summary: '', summarized: 0 }
   const system = messages[0]
   const middle = messages.slice(1, -keepRecent)
   const recent = messages.slice(-keepRecent)
@@ -63,11 +63,12 @@ export async function summarizeHistory(
     []
   )
 
-  return [
-    system,
-    { role: 'user', content: `## 之前对话的压缩备忘\n${typeof summary.content === 'string' ? summary.content : ''}` },
-    ...recent
-  ]
+  const text = typeof summary.content === 'string' ? summary.content : ''
+  return {
+    messages: [system, { role: 'user', content: `## 之前对话的压缩备忘\n${text}` }, ...recent],
+    summary: text,
+    summarized: middle.length
+  }
 }
 
 /** 主入口：超阈值才压缩，先便宜后贵 */
@@ -75,13 +76,31 @@ export async function compactIfNeeded(
   provider: ModelProvider,
   messages: Message[],
   thresholdTokens = 60_000
-): Promise<{ messages: Message[]; compacted: boolean; before: number; after: number }> {
+): Promise<{
+  messages: Message[]
+  compacted: boolean
+  before: number
+  after: number
+  /** 保留原文的最近条数 */
+  kept: number
+  /** 被换成摘要的条数（没走摘要为 0） */
+  summarized: number
+  /** 被截断的旧工具输出条数 */
+  truncated: number
+  summary?: string
+}> {
   const before = estimateTokens(messages)
-  if (before <= thresholdTokens) return { messages, compacted: false, before, after: before }
+  if (before <= thresholdTokens) return { messages, compacted: false, before, after: before, kept: messages.length, summarized: 0, truncated: 0 }
 
   let next = truncateOldToolResults(messages)
+  const truncated = next.filter((m, i) => m !== messages[i]).length
+  let summary: string | undefined
+  let summarized = 0
   if (estimateTokens(next) > thresholdTokens) {
-    next = await summarizeHistory(provider, next)
+    const result = await summarizeHistory(provider, next)
+    next = result.messages
+    summary = result.summary || undefined
+    summarized = result.summarized
   }
-  return { messages: next, compacted: true, before, after: estimateTokens(next) }
+  return { messages: next, compacted: true, before, after: estimateTokens(next), kept: Math.min(6, next.length), summarized, truncated, summary }
 }
