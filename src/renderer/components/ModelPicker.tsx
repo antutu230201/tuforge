@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Brain, Check, ChevronDown } from 'lucide-react'
 import type { Settings } from '../../shared/types'
-import { EFFORT_OPTIONS, MOCK_PRESET, PRESET_OPTIONS, effortLabel, presetById } from '../presets'
+import { MOCK_PRESET, PRESET_OPTIONS, effortLabel, effortOptionsFor, presetById, presetLabel } from '../presets'
+import { useI18n } from '../i18n'
 import { errorMessage } from '../api'
 import { Popover } from './ui'
 
@@ -15,6 +16,7 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
   /** 触发按钮的对齐方式 */
   align?: 'left' | 'right'
 }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const [open, setOpen] = useState(false)
   // 触发按钮和菜单算一个整体：点按钮切换开关，点别的任何地方才收起
   const boundary = useRef<HTMLDivElement>(null)
@@ -34,7 +36,7 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
     const next = presetById(id)
     save({ preset: next.id, baseUrl: next.baseUrl, model: next.model })
   }
-  const shownModel = settings.preset === MOCK_PRESET ? '离线演示' : (settings.model || preset.label)
+  const shownModel = settings.preset === MOCK_PRESET ? t('modelPicker.offlineDemo') : (settings.model || presetLabel(preset, lang))
 
   return (
     <div className="model-picker" ref={boundary}>
@@ -45,16 +47,16 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        title="切换模型和推理强度（Ctrl+Shift+M）"
+        title={t('modelPicker.title')}
       >
         {settings.reasoningEffort && <Brain size={12} />}
         <span className="pill-text">{shownModel}</span>
-        {settings.reasoningEffort && <span className="pill-tag">{effortLabel(settings.reasoningEffort)}</span>}
+        {settings.reasoningEffort && <span className="pill-tag">{effortLabel(settings.reasoningEffort, lang)}</span>}
         <ChevronDown size={12} />
       </button>
       {open && (
         <Popover onClose={() => setOpen(false)} up align={align} boundaryRef={boundary} className="model-menu">
-          <div className="menu-heading">服务商</div>
+          <div className="menu-heading">{t('common.provider')}</div>
           {PRESET_OPTIONS.map((option) => (
             <button
               key={option.id}
@@ -65,17 +67,17 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
               onClick={() => pickPreset(option.id)}
             >
               <span className="menu-icon menu-check">{settings.preset === option.id && <Check size={13} />}</span>
-              <span className="menu-text">{option.label}</span>
-              <span className="menu-hint">{option.model === MOCK_PRESET ? '不联网' : (option.model || '自定义')}</span>
+              <span className="menu-text">{presetLabel(option, lang)}</span>
+              <span className="menu-hint">{option.model === MOCK_PRESET ? t('modelPicker.offline') : (option.model || t('modelPicker.custom'))}</span>
             </button>
           ))}
-          <div className="menu-heading">模型</div>
+          <div className="menu-heading">{t('common.model')}</div>
           <input
             className="menu-input"
             data-testid="model-input"
             defaultValue={settings.preset === MOCK_PRESET ? '' : settings.model}
             key={`${settings.preset}-${settings.model}`}
-            placeholder={settings.preset === MOCK_PRESET ? '离线演示不需要填模型' : '模型名，如 deepseek-chat'}
+            placeholder={settings.preset === MOCK_PRESET ? t('modelPicker.mockPlaceholder') : t('modelPicker.modelPlaceholder')}
             disabled={settings.preset === MOCK_PRESET}
             onBlur={(event) => {
               const model = event.target.value.trim()
@@ -83,9 +85,9 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
             }}
             onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }}
           />
-          <div className="menu-heading">推理强度</div>
-          <div className="segmented" role="radiogroup" aria-label="推理强度">
-            {EFFORT_OPTIONS.map((option) => {
+          <div className="menu-heading">{t('common.reasoningEffort')}</div>
+          <div className="segmented" role="radiogroup" aria-label={t('common.reasoningEffort')}>
+            {effortOptionsFor(lang).map((option) => {
               const on = (settings.reasoningEffort ?? '') === option.value
               return (
                 <button
@@ -103,7 +105,7 @@ export function ModelPicker({ settings, onSave, onToast, align = 'right' }: {
               )
             })}
           </div>
-          <div className="menu-note">推理强度高的会多想一会儿再动手；服务商不认识这个参数时，自动按它的默认档位发送。</div>
+          <div className="menu-note">{t('modelPicker.effortNote')}</div>
         </Popover>
       )}
     </div>

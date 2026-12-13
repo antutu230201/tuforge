@@ -3,9 +3,13 @@ import { useMemo, type MouseEvent } from 'react'
 import { marked, type Tokens } from 'marked'
 import hljs from 'highlight.js/lib/common'
 import DOMPurify from 'dompurify'
+import { t, useI18n, type Language } from '../i18n'
 
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** 代码块复制按钮的语言。marked 的渲染器是全局的，解析前先设好（解析是同步的） */
+let copyLang: Language = 'zh'
 
 marked.use({
   gfm: true,
@@ -25,7 +29,7 @@ marked.use({
       // 原始代码放进 data-code，复制按钮从这里取
       return (
         `<div class="codeblock"><div class="codeblock-bar"><span class="codeblock-lang">${escapeHtml(language)}</span>` +
-        `<button type="button" class="code-copy" data-code="${escapeHtml(text)}">复制</button></div>` +
+        `<button type="button" class="code-copy" data-code="${escapeHtml(text)}">${t(copyLang, 'common.copy')}</button></div>` +
         `<pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre></div>`
       )
     }
@@ -33,7 +37,8 @@ marked.use({
 })
 
 /** 渲染并清洗。上面已经把原始 HTML 转义过了，这里是第二道防线 */
-export function renderMarkdown(text: string): string {
+export function renderMarkdown(text: string, lang: Language = 'zh'): string {
+  copyLang = lang
   try {
     return DOMPurify.sanitize(marked.parse(text, { async: false }) as string, {
       FORBID_TAGS: ['style', 'form', 'input', 'iframe', 'object', 'embed', 'video', 'audio'],
@@ -45,7 +50,8 @@ export function renderMarkdown(text: string): string {
 }
 
 export function Markdown({ text, className = '' }: { text: string; className?: string }): React.JSX.Element {
-  const html = useMemo(() => renderMarkdown(text), [text])
+  const { lang, t: tr } = useI18n()
+  const html = useMemo(() => renderMarkdown(text, lang), [text, lang])
 
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
     const target = event.target as HTMLElement
@@ -53,8 +59,8 @@ export function Markdown({ text, className = '' }: { text: string; className?: s
     if (copy) {
       // 按钮是我们自己生成的，但以防万一，只认清洗后还带 data-code 的
       void navigator.clipboard.writeText(copy.dataset.code ?? '').then(() => {
-        copy.textContent = '已复制'
-        setTimeout(() => { copy.textContent = '复制' }, 1500)
+        copy.textContent = tr('common.copied')
+        setTimeout(() => { copy.textContent = tr('common.copy') }, 1500)
       })
       return
     }

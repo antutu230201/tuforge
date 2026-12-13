@@ -4,7 +4,8 @@ import {
   Ban, Brain, ChevronDown, ChevronRight, Circle, CircleAlert, CircleCheck, Copy, Info, Loader2, Minus, RotateCcw, XCircle
 } from 'lucide-react'
 import type { ChatItem, ToolItem, ToolStatus } from '../logic/chat-items'
-import { STATUS_TEXT, toolDetail, toolLabel } from '../logic/chat-items'
+import { statusText, toolDetail, toolLabel } from '../logic/chat-items'
+import { localizeKnownText, useI18n, type StringKey, type TParams } from '../i18n'
 import { formatMoney, formatTokens } from '../logic/format'
 import { PLAN_PREFIX } from '../../shared/title'
 import { Markdown } from './Markdown'
@@ -12,12 +13,13 @@ import { Markdown } from './Markdown'
 const COPY_FEEDBACK_MS = 1500
 
 function CopyButton({ text }: { text: string }): React.JSX.Element {
+  const { t } = useI18n()
   const [copied, setCopied] = useState(false)
   return (
     <button
       type="button"
       className="msg-action"
-      title="复制"
+      title={t('common.copy')}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setCopied(true)
@@ -25,20 +27,21 @@ function CopyButton({ text }: { text: string }): React.JSX.Element {
         })
       }}
     >
-      <Copy size={13} />{copied ? '已复制' : '复制'}
+      <Copy size={13} />{copied ? t('common.copied') : t('common.copy')}
     </button>
   )
 }
 
 export function UserMessage({ text, image }: { text: string; image?: string }): React.JSX.Element {
+  const { t } = useI18n()
   // 计划模式发出去的消息带着一段固定说明：只显示用户自己说的那句，旁边标一下
   const plan = text.startsWith(PLAN_PREFIX)
   return (
     <div className="msg msg-user">
-      {image && <img src={image} alt="附件图片" className="msg-image" />}
+      {image && <img src={image} alt={t('chat.attachmentImage')} className="msg-image" />}
       {text && (
         <div className="msg-user-text">
-          {plan && <><span className="msg-tag">计划模式</span>{'\n'}</>}
+          {plan && <><span className="msg-tag">{t('chat.planModeTag')}</span>{'\n'}</>}
           {plan ? text.slice(PLAN_PREFIX.length) : text}
         </div>
       )}
@@ -53,13 +56,14 @@ export function AssistantMessage({ text, reasoning, streaming, isLast, onRetry }
   isLast: boolean
   onRetry?: () => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="msg msg-assistant">
       {reasoning && (
         <details className="reasoning" open={streaming && !text}>
           <summary>
             <Brain size={13} />
-            <span>{streaming && !text ? '思考中…' : '思考过程'}</span>
+            <span>{streaming && !text ? t('chat.thinking') : t('chat.reasoning')}</span>
             <ChevronDown size={12} className="reasoning-chevron" />
           </summary>
           <div className="reasoning-body">{reasoning}</div>
@@ -75,14 +79,14 @@ export function AssistantMessage({ text, reasoning, streaming, isLast, onRetry }
         <div className="msg-actions">
           <CopyButton text={text} />
           {isLast && onRetry && (
-            <button type="button" className="msg-action" title="撤掉这一轮回答，重新生成" onClick={onRetry}>
-              <RotateCcw size={13} />重新回答
+            <button type="button" className="msg-action" title={t('chat.retryTitle')} onClick={onRetry}>
+              <RotateCcw size={13} />{t('chat.regenerate')}
             </button>
           )}
         </div>
       )}
       {streaming && !text && !reasoning && (
-        <div className="msg-thinking"><Loader2 size={14} className="spin" />思考中…</div>
+        <div className="msg-thinking"><Loader2 size={14} className="spin" />{t('chat.thinking')}</div>
       )}
     </div>
   )
@@ -99,37 +103,39 @@ const STATUS_ICON: Record<ToolStatus, React.JSX.Element> = {
 }
 
 export function ToolRow({ item }: { item: ToolItem }): React.JSX.Element {
+  const { lang } = useI18n()
   const [open, setOpen] = useState(false)
   const output = item.output ?? ''
-  const detail = toolDetail(item.name, item.args)
-  const title = `${toolLabel(item.name)}${detail ? `  ${detail}` : ''}`
+  const detail = toolDetail(item.name, item.args, lang)
+  const title = `${toolLabel(item.name, lang)}${detail ? `  ${detail}` : ''}`
   return (
     <div className={`tool-row tool-${item.status}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)} aria-expanded={open} title={title}>
         <span className="tool-status">{STATUS_ICON[item.status]}</span>
-        <span className="tool-name">{toolLabel(item.name)}</span>
+        <span className="tool-name">{toolLabel(item.name, lang)}</span>
         {detail && <span className="tool-detail">{detail}</span>}
         {item.status !== 'ok' && item.status !== 'running' && (
           <span className={`tool-state ${item.status === 'error' || item.status === 'denied' || item.status === 'interrupted' ? 'tool-state-bad' : ''}`}>
-            {STATUS_TEXT[item.status]}
+            {statusText(item.status, lang)}
           </span>
         )}
         <ChevronRight size={13} className={`tool-chevron ${open ? 'open' : ''}`} />
       </button>
       {open && (
         <pre className="tool-output">{JSON.stringify(item.args, null, 2)}
-{output ? `\n${'─'.repeat(40)}\n${output}` : ''}</pre>
+{output ? `\n${'─'.repeat(40)}\n${localizeKnownText(lang, output)}` : ''}</pre>
       )}
     </div>
   )
 }
 
 export function PlanCard({ steps }: { steps: { title: string; status: 'pending' | 'doing' | 'done' }[] }): React.JSX.Element {
+  const { t } = useI18n()
   const done = steps.filter((s) => s.status === 'done').length
   return (
     <div className="plan-card">
       <div className="plan-head">
-        <span>任务计划</span>
+        <span>{t('chat.planTitle')}</span>
         <span className="plan-progress">{done}/{steps.length}</span>
       </div>
       <ol className="plan-steps">
@@ -144,23 +150,25 @@ export function PlanCard({ steps }: { steps: { title: string; status: 'pending' 
   )
 }
 
-export function NoticeRow({ text }: { text: string }): React.JSX.Element {
+export function NoticeRow({ text, messageKey, messageParams }: { text: string; messageKey?: StringKey; messageParams?: TParams }): React.JSX.Element {
+  const { lang, t } = useI18n()
   return (
     <div className="notice-row">
       <Info size={13} />
-      <span>{text}</span>
+      <span>{messageKey ? t(messageKey, messageParams) : localizeKnownText(lang, text)}</span>
     </div>
   )
 }
 
 export function ErrorRow({ text, onRetry }: { text: string; onRetry?: () => void }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const stopped = text === '任务已停止'
   return (
     <div className={`notice-row ${stopped ? 'notice-row-stopped' : 'notice-row-error'}`}>
       {stopped ? <XCircle size={13} /> : <CircleAlert size={13} />}
-      <span>{text}</span>
+      <span>{localizeKnownText(lang, text)}</span>
       {onRetry && !stopped && (
-        <button type="button" className="msg-action" onClick={onRetry}>重试</button>
+        <button type="button" className="msg-action" onClick={onRetry}>{t('common.retry')}</button>
       )}
     </div>
   )
@@ -175,20 +183,24 @@ export function UsageRow({ usage, amount, currency, discounted, priced, seconds 
   /** 这一轮跑了多少秒；不知道就不显示 */
   seconds?: number
 }): React.JSX.Element {
+  const { lang, t } = useI18n()
   return (
     <div className="usage-row">
-      <span>本次用量 {formatTokens(usage.totalTokens)} tokens</span>
-      {seconds !== undefined && <span>· 耗时 {seconds < 60 ? `${Math.round(seconds)} 秒` : `${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`}</span>}
-      <span>· {priced ? `${formatMoney(amount, currency)}${discounted ? '（夜间折扣价）' : ''}` : '未计价（离线演示或没有这个模型的价格）'}</span>
+      <span>{t('chat.usage', { tokens: formatTokens(usage.totalTokens, lang) })}</span>
+      {seconds !== undefined && <span>{seconds < 60
+        ? t('chat.usageSeconds', { seconds: Math.round(seconds) })
+        : t('chat.usageMinutes', { minutes: Math.floor(seconds / 60), seconds: Math.round(seconds % 60) })}</span>}
+      <span>· {priced ? `${formatMoney(amount, currency)}${discounted ? t('chat.nightPrice') : ''}` : t('chat.unpriced')}</span>
     </div>
   )
 }
 
 /** 上下文压缩后，较早的对话被换成了这一条备忘 */
 export function SummaryCard({ text }: { text: string }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <details className="summary-card">
-      <summary><Info size={13} />之前的对话太长了，已压缩成备忘（点开查看）<ChevronRight size={12} /></summary>
+      <summary><Info size={13} />{t('chat.summaryTitle')}<ChevronRight size={12} /></summary>
       <Markdown text={text} className="summary-body" />
     </details>
   )
@@ -196,8 +208,9 @@ export function SummaryCard({ text }: { text: string }): React.JSX.Element {
 
 /** 状态点：侧栏、顶栏共用 */
 export function StatusDot({ status, pulse = false }: { status: 'running' | 'awaiting' | 'blocked' | 'done' | undefined; pulse?: boolean }): React.JSX.Element {
+  const { t } = useI18n()
   if (!status) return <span className="status-dot status-none" />
-  if (status === 'running') return <Loader2 size={12} className="status-spin" aria-label="运行中" />
+  if (status === 'running') return <Loader2 size={12} className="status-spin" aria-label={t('common.running')} />
   const kind = status === 'awaiting' ? 'awaiting' : status === 'blocked' ? 'blocked' : 'done'
-  return <span className={`status-dot status-${kind} ${pulse ? 'pulse' : ''}`} aria-label={status === 'awaiting' ? '待确认' : status === 'blocked' ? '阻塞' : '已完成'} />
+  return <span className={`status-dot status-${kind} ${pulse ? 'pulse' : ''}`} aria-label={status === 'awaiting' ? t('chat.statusAwaiting') : status === 'blocked' ? t('chat.statusBlocked') : t('common.done')} />
 }

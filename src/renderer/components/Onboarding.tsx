@@ -3,21 +3,22 @@ import { useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, FolderOpen, GitBranch, GitMerge, AppWindow, CalendarClock, KeyRound, Wallet, Hammer } from 'lucide-react'
 import type { Settings } from '../../shared/types'
 import { api, errorMessage } from '../api'
-import { EFFORT_OPTIONS, PRESET_OPTIONS, presetById } from '../presets'
-import { THEMES, rememberWorkspace, type Prefs } from '../prefs'
+import { PRESET_OPTIONS, effortOptionsFor, presetLabel } from '../presets'
+import { useI18n, type StringKey } from '../i18n'
+import { THEMES, rememberWorkspace, themeLabel, type Prefs } from '../prefs'
 import { basename } from '../logic/format'
 import { MockNotice } from './MockNotice'
 import { useEscape } from './ui'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
-const HIGHLIGHTS = [
-  { icon: <GitBranch size={16} />, text: '工作树隔离：每个任务一个独立分支，Agent 的改动不碰你手上的代码' },
-  { icon: <GitMerge size={16} />, text: 'Review 面板：逐行看改动，按块接受或放弃，看顺眼了再提交' },
-  { icon: <AppWindow size={16} />, text: '内置浏览器和终端：开发服务器跑起来直接在旁边看' },
-  { icon: <CalendarClock size={16} />, text: '定时任务：每天巡检、每周报告，到点自己跑' },
-  { icon: <Wallet size={16} />, text: '成本管家：每轮用量和花费都记账，夜间折扣时段自动排队' },
-  { icon: <Hammer size={16} />, text: '模型中立：百炼、DeepSeek、讯飞星辰随便切，也能离线试用' }
+const HIGHLIGHTS: Array<{ icon: React.JSX.Element; textKey: StringKey }> = [
+  { icon: <GitBranch size={16} />, textKey: 'onboarding.highlightWorktree' },
+  { icon: <GitMerge size={16} />, textKey: 'onboarding.highlightReview' },
+  { icon: <AppWindow size={16} />, textKey: 'onboarding.highlightBrowser' },
+  { icon: <CalendarClock size={16} />, textKey: 'onboarding.highlightAutomations' },
+  { icon: <Wallet size={16} />, textKey: 'onboarding.highlightCost' },
+  { icon: <Hammer size={16} />, textKey: 'onboarding.highlightModels' }
 ]
 
 export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onToast }: {
@@ -28,6 +29,7 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
   onDone: () => void
   onToast: (message: string, level?: ToastLevel) => void
 }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const [step, setStep] = useState(0)
   const [keyDraft, setKeyDraft] = useState('')
   const [modelDraft, setModelDraft] = useState(settings.model)
@@ -72,11 +74,11 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
   const importExisting = async (): Promise<void> => {
     try {
       const got = await api().importCcswitch()
-      if (!got) { onToast('没找到 cc-switch / Claude Code / Codex 的配置', 'error'); return }
+      if (!got) { onToast(t('common.importNotFound'), 'error'); return }
       setKeyDraft(got.apiKey || keyDraft)
       setModelDraft(got.model || modelDraft)
       save({ preset: 'custom', baseUrl: got.baseUrl || settings.baseUrl })
-      onToast(`已从 ${basename(got.source)} 导入`, 'success')
+      onToast(t('common.importedFrom', { source: basename(got.source) }), 'success')
     } catch (err) {
       onToast(errorMessage(err), 'error')
     }
@@ -85,31 +87,31 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
   const last = step === 3
   return (
     <div className="onboard-mask" data-testid="onboarding" data-step={step}>
-      <div className="onboard-card" role="dialog" aria-modal="true" aria-label="欢迎使用 TuForge">
+      <div className="onboard-card" role="dialog" aria-modal="true" aria-label={t('onboarding.welcomeLabel')}>
         <div className="onboard-logo"><span className="logo-mark">T</span></div>
 
         {step === 0 && (
           <>
-            <h2>欢迎使用 TuForge</h2>
-            <p className="onboard-desc">一个开源的桌面编程 Agent：它自己看代码、改代码、跑测试，改之前先让你过目。</p>
+            <h2>{t('onboarding.welcome')}</h2>
+            <p className="onboard-desc">{t('onboarding.welcomeDesc')}</p>
             <div className="onboard-feats">
-              {HIGHLIGHTS.map((item) => <div key={item.text}>{item.icon}<span>{item.text}</span></div>)}
+              {HIGHLIGHTS.map((item) => <div key={item.textKey}>{item.icon}<span>{t(item.textKey)}</span></div>)}
             </div>
           </>
         )}
 
         {step === 1 && (
           <>
-            <h2>选择服务商</h2>
-            <p className="onboard-desc">你平时用哪家的 API 或 Token Plan？只是想先看看的话，选"离线演示"。</p>
-            <div className="onboard-options" role="radiogroup" aria-label="服务商">
+            <h2>{t('onboarding.chooseProvider')}</h2>
+            <p className="onboard-desc">{t('onboarding.chooseProviderDesc')}</p>
+            <div className="onboard-options" role="radiogroup" aria-label={t('common.provider')}>
               {PRESET_OPTIONS.map((option) => {
                 const on = settings.preset === option.id
                 return (
                   <button key={option.id} type="button" role="radio" aria-checked={on} className={`onboard-option ${on ? 'onboard-option-on' : ''}`}
                     data-testid={`onboard-preset-${option.id}`}
                     onClick={() => save({ preset: option.id, baseUrl: option.baseUrl, model: option.model })}>
-                    {on && <Check size={14} />}{option.label}
+                    {on && <Check size={14} />}{presetLabel(option, lang)}
                   </button>
                 )
               })}
@@ -119,25 +121,25 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
 
         {step === 2 && (isMock ? (
           <>
-            <h2>离线演示</h2>
+            <h2>{t('onboarding.offlineDemo')}</h2>
             <MockNotice />
           </>
         ) : (
           <>
-            <h2>填 API Key</h2>
-            <p className="onboard-desc">Key 只存在你电脑本地，不会上传。已经在用 cc-switch 的话可以一键导入。</p>
+            <h2>{t('onboarding.fillKey')}</h2>
+            <p className="onboard-desc">{t('onboarding.fillKeyDesc')}</p>
             <label className="onboard-field">
               <KeyRound size={15} />
               <input type="password" data-testid="onboard-api-key" autoComplete="off" placeholder="sk-..." value={keyDraft} onChange={(event) => setKeyDraft(event.target.value)} />
             </label>
             <label className="onboard-field">
-              <input data-testid="onboard-model" placeholder="模型名" value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} />
+              <input data-testid="onboard-model" placeholder={t('common.modelName')}  value={modelDraft} onChange={(event) => setModelDraft(event.target.value)} />
             </label>
-            <button type="button" className="onboard-import" onClick={() => { void importExisting() }}>从 cc-switch 导入</button>
+            <button type="button" className="onboard-import" onClick={() => { void importExisting() }}>{t('onboarding.importCcswitch')}</button>
             <div className="onboard-effort">
-              <span className="onboard-effort-label">推理强度（之后随时能改）</span>
-              <div className="segmented" role="radiogroup" aria-label="推理强度">
-                {EFFORT_OPTIONS.map((option) => (
+              <span className="onboard-effort-label">{t('onboarding.effortLabel')}</span>
+              <div className="segmented" role="radiogroup" aria-label={t('common.reasoningEffort')}>
+                {effortOptionsFor(lang).map((option) => (
                   <button key={option.value || 'default'} type="button" role="radio" aria-checked={(settings.reasoningEffort ?? '') === option.value}
                     className={`segment ${((settings.reasoningEffort ?? '') === option.value) ? 'segment-on' : ''}`}
                     title={option.hint} onClick={() => save({ reasoningEffort: option.value })}>
@@ -151,19 +153,19 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
 
         {step === 3 && (
           <>
-            <h2>选择项目文件夹</h2>
-            <p className="onboard-desc">Agent 只在这个目录里干活，不会乱动你其它文件。</p>
+            <h2>{t('onboarding.chooseFolder')}</h2>
+            <p className="onboard-desc">{t('onboarding.chooseFolderDesc')}</p>
             <label className="onboard-field">
               <FolderOpen size={15} />
-              <input data-testid="onboard-workspace" placeholder="项目目录路径" value={workspaceDraft} onChange={(event) => setWorkspaceDraft(event.target.value)} />
+              <input data-testid="onboard-workspace" placeholder={t('onboarding.folderPlaceholder')}  value={workspaceDraft} onChange={(event) => setWorkspaceDraft(event.target.value)} />
             </label>
-            <button type="button" className="onboard-import" data-testid="onboard-pick-workspace" onClick={() => { void pickWorkspace() }}>浏览选择…</button>
-            <div className="theme-grid" role="radiogroup" aria-label="外观主题">
+            <button type="button" className="onboard-import" data-testid="onboard-pick-workspace" onClick={() => { void pickWorkspace() }}>{t('onboarding.browse')}</button>
+            <div className="theme-grid" role="radiogroup" aria-label={t('appearance.theme')}>
               {THEMES.map((item) => (
                 <button key={item.id} type="button" role="radio" aria-checked={prefs.theme === item.id}
                   className={`theme-card ${prefs.theme === item.id ? 'theme-card-on' : ''}`} onClick={() => onUpdatePrefs({ theme: item.id })}>
                   <span className="theme-swatch" style={{ background: item.swatch }} />
-                  {item.label}
+                  {themeLabel(item, lang)}
                 </button>
               ))}
             </div>
@@ -173,11 +175,11 @@ export function Onboarding({ settings, prefs, onSave, onUpdatePrefs, onDone, onT
         <div className="onboard-dots">{[0, 1, 2, 3].map((i) => <span key={i} className={`dot ${i === step ? 'dot-on' : ''}`} />)}</div>
         <div className="onboard-actions">
           {step > 0
-            ? <button type="button" className="btn btn-ghost" data-testid="onboard-back" onClick={() => setStep(step - 1)}><ChevronLeft size={16} />上一步</button>
-            : <button type="button" className="btn btn-ghost" data-testid="onboard-skip" onClick={skip}>跳过</button>}
+            ? <button type="button" className="btn btn-ghost" data-testid="onboard-back" onClick={() => setStep(step - 1)}><ChevronLeft size={16} />{t('onboarding.back')}</button>
+            : <button type="button" className="btn btn-ghost" data-testid="onboard-skip" onClick={skip}>{t('onboarding.skip')}</button>}
           {!last
-            ? <button type="button" className="btn btn-primary" data-testid="onboard-next" onClick={() => setStep(step + 1)}>下一步<ChevronRight size={16} /></button>
-            : <button type="button" className="btn btn-primary" data-testid="onboard-finish" onClick={finish}>开始使用</button>}
+            ? <button type="button" className="btn btn-primary" data-testid="onboard-next" onClick={() => setStep(step + 1)}>{t('onboarding.next')}<ChevronRight size={16} /></button>
+            : <button type="button" className="btn btn-primary" data-testid="onboard-finish" onClick={finish}>{t('onboarding.start')}</button>}
         </div>
       </div>
     </div>

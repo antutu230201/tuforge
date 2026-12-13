@@ -5,6 +5,7 @@ import type { ThreadData } from '../logic/threads'
 import { api, errorMessage } from '../api'
 import { PanelShell } from './PanelShell'
 import { isLocalUrl } from '../../shared/local-url'
+import { useI18n } from '../i18n'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
@@ -48,6 +49,7 @@ const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?(?:
 const PLACEHOLDER = 'http://localhost:5173'
 
 export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRequest | null; onClose: () => void; onToast: (message: string, level?: ToastLevel) => void }): React.JSX.Element {
+  const { t } = useI18n()
   const host = useRef<HTMLDivElement>(null)
   const view = useRef<Webview | null>(null)
   // webview 就绪了没有：没就绪只能设 src，就绪之后要用 loadURL
@@ -59,6 +61,8 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
   const [nav, setNav] = useState({ back: false, forward: false })
   const [servers, setServers] = useState<string[]>([])
   const [detected, setDetected] = useState<string[]>([])
+  const tRef = useRef(t)
+  tRef.current = t
 
   const syncNav = (): void => {
     const el = view.current
@@ -84,7 +88,7 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
       listen(el, 'did-fail-load', (detail) => {
         if (!detail.isMainFrame) return
         setLoading(false)
-        setFailure(`${detail.errorDescription || '加载失败'}（${detail.errorCode}）`)
+        setFailure(tRef.current('browser.loadFailedCode', { detail: detail.errorDescription || tRef.current('browser.loadFailed'), code: detail.errorCode ?? '' }))
       })
     ]
     return () => {
@@ -146,9 +150,9 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
     if (!isLocalUrl(target)) {
       if (/^https?:\/\//i.test(target)) {
         api().openExternal(target).catch((err: unknown) => onToast(errorMessage(err), 'error'))
-        onToast('内置浏览器只打开本机地址，这个链接已交给系统浏览器')
+        onToast(t('browser.externalToast'))
       } else {
-        onToast('内置浏览器只能打开本机地址，比如 http://localhost:5173', 'error')
+        onToast(t('browser.localOnly'), 'error')
       }
       return
     }
@@ -168,19 +172,19 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
   const candidates = [...new Set([...detected, ...servers])].filter((url) => url !== current)
 
   return (
-    <PanelShell title="浏览器" onClose={onClose} noScroll className="browser-shell">
+    <PanelShell title={t('browser.title')} onClose={onClose} noScroll className="browser-shell">
       <form className="browser-bar" onSubmit={(event) => { event.preventDefault(); submit() }}>
-        <button type="button" className="icon-btn icon-btn-xs" aria-label="后退" title="后退" disabled={!nav.back}
+        <button type="button" className="icon-btn icon-btn-xs" aria-label={t('browser.back')} title={t('browser.back')} disabled={!nav.back}
           onClick={() => { view.current?.goBack(); setTimeout(syncNav, 200) }}><ArrowLeft size={15} /></button>
-        <button type="button" className="icon-btn icon-btn-xs" aria-label="前进" title="前进" disabled={!nav.forward}
+        <button type="button" className="icon-btn icon-btn-xs" aria-label={t('browser.forward')} title={t('browser.forward')} disabled={!nav.forward}
           onClick={() => { view.current?.goForward(); setTimeout(syncNav, 200) }}><ArrowRight size={15} /></button>
-        <button type="button" className="icon-btn icon-btn-xs" aria-label={loading ? '停止加载' : '刷新'} title={loading ? '停止加载' : '刷新'} data-testid="browser-refresh"
+        <button type="button" className="icon-btn icon-btn-xs" aria-label={loading ? t('browser.stopLoading') : t('common.refresh')} title={loading ? t('browser.stopLoading') : t('common.refresh')} data-testid="browser-refresh"
           onClick={() => { if (loading) view.current?.stop(); else view.current?.reload() }}>
           {loading ? <Loader2 size={14} className="spin" /> : <RefreshCw size={14} />}
         </button>
-        <input className="browser-address" data-testid="browser-address" value={address} placeholder={PLACEHOLDER} aria-label="地址" spellCheck={false}
+        <input className="browser-address" data-testid="browser-address" value={address} placeholder={PLACEHOLDER} aria-label={t('browser.address')} spellCheck={false}
           onChange={(event) => setAddress(event.target.value)} />
-        <button type="button" className="icon-btn icon-btn-xs" aria-label="在系统浏览器中打开" title="在系统浏览器中打开" data-testid="browser-open-external"
+        <button type="button" className="icon-btn icon-btn-xs" aria-label={t('browser.openExternal')} title={t('browser.openExternal')} data-testid="browser-open-external"
           onClick={() => { if (current) api().openExternal(current).catch((err: unknown) => onToast(errorMessage(err), 'error')) }}>
           <ExternalLink size={14} />
         </button>
@@ -191,22 +195,22 @@ export function BrowserPanel({ request, onClose, onToast }: { request: BrowserRe
           <div className="browser-overlay" data-testid="browser-error">
             <CircleAlert size={18} />
             <div>
-              <b>打不开这个地址</b>
+              <b>{t('browser.cantOpen')}</b>
               <p>{failure}</p>
-              <p>常见原因：开发服务器还没启动，或者端口不对。</p>
+              <p>{t('browser.cantOpenHint')}</p>
             </div>
-            <button type="button" className="btn" onClick={() => { setFailure(null); view.current?.reload() }}>重试</button>
+            <button type="button" className="btn" onClick={() => { setFailure(null); view.current?.reload() }}>{t('common.retry')}</button>
           </div>
         )}
         {!current && !loading && (
           <div className="browser-overlay browser-start" data-testid="browser-start">
             <Globe size={22} />
             <div>
-              <b>预览本机的开发服务器</b>
-              <p>让 Agent 启动开发服务器并"打开预览"，或者在上面输入地址。</p>
+              <b>{t('browser.previewTitle')}</b>
+              <p>{t('browser.previewHint')}</p>
               {candidates.length > 0 && (
                 <div className="browser-candidates">
-                  <span>发现的地址：</span>
+                  <span>{t('browser.foundAddresses')}</span>
                   {candidates.map((url) => (
                     <button key={url} type="button" className="chip" data-testid="browser-candidate" onClick={() => { setAddress(url); go(url) }}>{url}</button>
                   ))}

@@ -5,8 +5,9 @@ import type { Approval } from '../logic/threads'
 import type { ChatItem } from '../logic/chat-items'
 import { AssistantMessage, ErrorRow, NoticeRow, PlanCard, SummaryCard, ToolRow, UsageRow, UserMessage } from './Message'
 import { Kbd } from './ui'
+import { useI18n, type StringKey } from '../i18n'
 
-const SUGGESTIONS = ['看看这个项目是做什么的', '帮我修一个 bug', '审查当前的改动并指出风险', '给项目补测试']
+const SUGGESTION_KEYS: StringKey[] = ['chat.suggestion1', 'chat.suggestion2', 'chat.suggestion3', 'chat.suggestion4']
 /** 距底超过这么多像素，就认为用户翻上去看了，不再自动跟着滚 */
 const STICK_DISTANCE = 120
 
@@ -18,6 +19,7 @@ export function ChatView({ items, empty, onRetry, children }: {
   /** 挂在最下面的东西（审批卡、排队提示） */
   children?: React.ReactNode
 }): React.JSX.Element {
+  const { t } = useI18n()
   const scrollRef = useRef<HTMLDivElement>(null)
   const [away, setAway] = useState(false)
   // 内容变长后贴着底部：用 layoutEffect，避免先画在旧位置再跳一下
@@ -66,7 +68,7 @@ export function ChatView({ items, empty, onRetry, children }: {
             case 'plan':
               return <PlanCard key={item.id} steps={item.steps} />
             case 'notice':
-              return <NoticeRow key={item.id} text={item.text} />
+              return <NoticeRow key={item.id} text={item.text} messageKey={item.messageKey} messageParams={item.messageParams} />
             case 'error':
               return <ErrorRow key={item.id} text={item.text} onRetry={onRetry} />
             case 'usage':
@@ -80,7 +82,7 @@ export function ChatView({ items, empty, onRetry, children }: {
       </div>
       {away && (
         <button type="button" className="jump-bottom" onClick={() => { scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' }); setAway(false) }}>
-          <ArrowDown size={14} />回到底部
+          <ArrowDown size={14} />{t('chat.backToBottom')}
         </button>
       )}
     </div>
@@ -88,13 +90,14 @@ export function ChatView({ items, empty, onRetry, children }: {
 }
 
 export function EmptyState({ suggestions, onPick, hasWorkspace }: { suggestions?: string[]; onPick: (text: string) => void; hasWorkspace: boolean }): React.JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="empty">
       <div className="empty-mark">T</div>
-      <h1>今天想做点什么？</h1>
-      <p>{hasWorkspace ? '描述任务，Agent 会自己看代码、改代码、跑验证。' : '先选一个项目文件夹，再描述任务。'}</p>
+      <h1>{t('chat.emptyTitle')}</h1>
+      <p>{hasWorkspace ? t('chat.emptyWithWorkspace') : t('chat.emptyNoWorkspace')}</p>
       <div className="chips">
-        {(suggestions ?? SUGGESTIONS).map((text) => (
+        {(suggestions ?? SUGGESTION_KEYS.map((key) => t(key))).map((text) => (
           <button key={text} type="button" className="chip" onClick={() => onPick(text)}>{text}</button>
         ))}
       </div>
@@ -104,6 +107,7 @@ export function EmptyState({ suggestions, onPick, hasWorkspace }: { suggestions?
 
 /** 审批卡：agent 要执行一个需要你同意的操作 */
 export function ApprovalCard({ approval, onRespond }: { approval: Approval; onRespond: (ok: boolean) => void }): React.JSX.Element {
+  const { t } = useI18n()
   const allowRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     // 焦点在输入框里时不要抢：用户可能正在打字。别处的话把焦点放到"允许"上，回车就能批
@@ -112,21 +116,22 @@ export function ApprovalCard({ approval, onRespond }: { approval: Approval; onRe
   }, [approval.id])
   const { name, args } = approval
   return (
-    <div className="approval" role="alertdialog" aria-label="等待你确认">
+    <div className="approval" role="alertdialog" aria-label={t('chat.approvalLabel')}>
       <div className="approval-title">
         <ShieldAlert size={15} />
-        <span>Agent 请求执行 <b>{name}</b></span>
+        <span>{t('chat.approvalRequest')} <b>{name}</b></span>
       </div>
       <ApprovalDetail name={name} args={args} />
       <div className="approval-actions">
-        <button ref={allowRef} type="button" className="btn btn-primary" onClick={() => onRespond(true)}>允许<Kbd>Enter</Kbd></button>
-        <button type="button" className="btn" onClick={() => onRespond(false)}>拒绝<Kbd>Esc</Kbd></button>
+        <button ref={allowRef} type="button" className="btn btn-primary" onClick={() => onRespond(true)}>{t('chat.allow')}<Kbd>Enter</Kbd></button>
+        <button type="button" className="btn" onClick={() => onRespond(false)}>{t('chat.reject')}<Kbd>Esc</Kbd></button>
       </div>
     </div>
   )
 }
 
 function ApprovalDetail({ name, args }: { name: string; args: Record<string, unknown> }): React.JSX.Element {
+  const { t } = useI18n()
   const text = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value, null, 2))
   if (name === 'edit_file') {
     return (
@@ -142,9 +147,9 @@ function ApprovalDetail({ name, args }: { name: string; args: Record<string, unk
     const lines = content.split('\n')
     return (
       <div className="approval-diff">
-        <div className="approval-file">{text(args.path)}<span className="approval-muted">（新文件，{lines.length} 行）</span></div>
+        <div className="approval-file">{text(args.path)}<span className="approval-muted">{t('chat.newFileLines', { count: lines.length })}</span></div>
         {lines.slice(0, 12).map((line, i) => <div key={i} className="diff-line diff-add"><span className="diff-sign">+</span><span className="diff-text">{line || ' '}</span></div>)}
-        {lines.length > 12 && <div className="approval-more">… 还有 {lines.length - 12} 行</div>}
+        {lines.length > 12 && <div className="approval-more">{t('chat.moreLines', { count: lines.length - 12 })}</div>}
       </div>
     )
   }

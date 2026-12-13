@@ -1,7 +1,8 @@
 // 命令菜单（Ctrl+K）：搜一下就能触发的界面操作和斜杠命令。
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { CornerDownLeft, Search } from 'lucide-react'
-import { COMMANDS, type Command } from '../logic/commands'
+import { commandsFor, type Command } from '../logic/commands'
+import { useI18n } from '../i18n'
 import { Dialog } from './ui'
 
 export interface AppCommand {
@@ -21,14 +22,15 @@ export function CommandMenu({ appCommands, onSlash, onClose }: {
   onSlash: (command: Command) => void
   onClose: () => void
 }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
 
   const entries = useMemo<Entry[]>(() => [
     ...appCommands.map((item) => ({ kind: 'app' as const, id: item.id, label: item.label, hint: item.hint, keywords: item.label.toLowerCase(), run: item.run })),
-    ...COMMANDS.map((command) => ({ kind: 'slash' as const, id: `/${command.name}`, command, keywords: `${command.name} ${command.summary}`.toLowerCase() }))
-  ], [appCommands])
+    ...commandsFor(lang).map((command) => ({ kind: 'slash' as const, id: `/${command.name}`, command, keywords: `${command.name} ${command.summary}`.toLowerCase() }))
+  ], [appCommands, lang])
 
   const keyword = query.trim().toLowerCase()
   const visible = useMemo(() => {
@@ -68,7 +70,7 @@ export function CommandMenu({ appCommands, onSlash, onClose }: {
   }
 
   return (
-    <Dialog title="命令菜单" onClose={onClose} width={600}>
+    <Dialog title={t('commandMenu.title')} onClose={onClose} width={600}>
       <div className="palette">
         <label className="palette-search">
           <Search size={16} />
@@ -76,14 +78,14 @@ export function CommandMenu({ appCommands, onSlash, onClose }: {
             data-autofocus
             data-testid="command-input"
             value={query}
-            placeholder="搜操作或命令，比如：终端、定时、review"
+            placeholder={t('commandMenu.placeholder')}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
           />
           <kbd className="kbd">Enter</kbd>
         </label>
         <div className="palette-list" ref={listRef} role="listbox">
-          {visible.length === 0 && <div className="palette-empty">没有匹配的命令</div>}
+          {visible.length === 0 && <div className="palette-empty">{t('commandMenu.empty')}</div>}
           {visible.map((entry, index) => {
             const on = index === highlight
             return (

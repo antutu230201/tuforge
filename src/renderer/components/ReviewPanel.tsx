@@ -11,6 +11,7 @@ import { api, errorMessage } from '../api'
 import { basename } from '../logic/format'
 import { PanelShell } from './PanelShell'
 import { useConfirm } from './ui'
+import { useI18n, type StringKey } from '../i18n'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
@@ -46,13 +47,15 @@ function storeNotes(sessionId: string, notes: ReviewNote[]): void {
   } catch { /* 存不下就只留在界面上 */ }
 }
 
-const SCOPES: Array<{ id: ReviewScope; label: string; empty: string }> = [
-  { id: 'unstaged', label: '未暂存', empty: '没有未暂存的改动。Agent 改了文件之后，会出现在这里。' },
-  { id: 'staged', label: '已暂存', empty: '没有已暂存的改动。在「未暂存」里对要留下的块点 ✓，它们会到这里等提交。' },
-  { id: 'branch', label: '分支', empty: '这条分支相对起点没有新的提交。' }
+const SCOPES: Array<{ id: ReviewScope; labelKey: StringKey; emptyKey: StringKey }> = [
+  { id: 'unstaged', labelKey: 'review.scopeUnstaged', emptyKey: 'review.scopeUnstagedEmpty' },
+  { id: 'staged', labelKey: 'review.scopeStaged', emptyKey: 'review.scopeStagedEmpty' },
+  { id: 'branch', labelKey: 'review.scopeBranch', emptyKey: 'review.scopeBranchEmpty' }
 ]
 
-const STATUS_LABEL: Record<ReviewFile['status'], string> = { A: '新增', D: '删除', M: '修改' }
+const STATUS_LABEL_KEYS: Record<ReviewFile['status'], StringKey> = {
+  A: 'review.statusAdded', D: 'review.statusDeleted', M: 'review.statusModified'
+}
 
 /** 把所有改动块的增删行数加起来 */
 const counts = (file: ReviewFile): { add: number; del: number } =>
@@ -68,6 +71,7 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
   onSendToAgent: (text: string) => void
   onToast: (message: string, level?: ToastLevel) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const [scope, setScope] = useState<ReviewScope>('unstaged')
   const [diff, setDiff] = useState<ReviewDiff | null>(null)
   /** 正在进行的操作（显示"处理中"并禁用按钮） */
@@ -136,12 +140,12 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
 
   const confirmLose = async (title: string, body: string, ok: string): Promise<boolean> =>
     confirm({ title, body, okLabel: ok, danger: true })
-  const LOSE_HINT = '放弃前会自动留一份备份，需要的话可以从右上角的菜单里回滚到检查点。'
+  const LOSE_HINT = t('review.loseHint')
 
   const hunkAction = async (file: ReviewFile, hunk: DiffHunk, action: ReviewHunkAction): Promise<void> => {
     const losing = action === 'revert' || action === 'revert-staged'
-    if (losing && !(await confirmLose('放弃这块改动？', `「${file.path}」里这一块的改动会被撤掉。${LOSE_HINT}`, '放弃'))) return
-    await act('正在处理这块改动…', () => api().reviewHunk(thread.id, action, file.path, hunk.id), () => {
+    if (losing && !(await confirmLose(t('review.discardHunkTitle'), t('review.discardHunkBody', { path: file.path, hint: LOSE_HINT }), t('review.discard')))) return
+    await act(t('review.processingHunk'), () => api().reviewHunk(thread.id, action, file.path, hunk.id), () => {
       if (losing) {
         // 这一块从文件里没了：上面的批注留着也没有意义
         const first = hunk.newStart
@@ -153,9 +157,8 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
   }
 
   const fileAction = async (file: ReviewFile, action: ReviewFileAction): Promise<void> => {
-    const label = action === 'stage' ? '暂存' : action === 'unstage' ? '取消暂存' : '放弃'
-    if (action === 'revert' && !(await confirmLose(`放弃「${basename(file.path)}」的全部改动？`, `这个文件会恢复成改动前的样子。${LOSE_HINT}`, '放弃'))) return
-    await act(`正在${label}文件…`, () => api().reviewFile(thread.id, action, file.path), () => {
+    if (action === 'revert' && !(await confirmLose(t('review.discardFileTitle', { name: basename(file.path) }), t('review.discardFileBody', { hint: LOSE_HINT }), t('review.discard')))) return
+    await act(t(action === 'stage' ? 'review.processingFileStage' : action === 'unstage' ? 'review.processingFileUnstage' : 'review.processingFileDiscard'), () => api().reviewFile(thread.id, action, file.path), () => {
       if (action === 'revert') {
         setAndStore(notes.filter((note) => note.path !== file.path))
         if (commenting?.path === file.path) setCommenting(null)
@@ -164,9 +167,8 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
   }
 
   const allAction = async (action: 'stage' | 'unstage' | 'revert'): Promise<void> => {
-    const label = action === 'stage' ? '全部暂存' : action === 'unstage' ? '全部取消暂存' : '全部放弃'
-    if (action === 'revert' && !(await confirmLose('放弃所有未提交的改动？', `包括已经暂存和还没暂存的，一共会撤掉。${LOSE_HINT}`, '全部放弃'))) return
-    await act(`正在${label}…`, () => api().reviewAll(thread.id, action), () => {
+    if (action === 'revert' && !(await confirmLose(t('review.discardAllTitle'), t('review.discardAllBody', { hint: LOSE_HINT }), t('review.discardAll')))) return
+    await act(t(action === 'stage' ? 'review.processingStageAll' : action === 'unstage' ? 'review.processingUnstageAll' : 'review.processingDiscardAll'), () => api().reviewAll(thread.id, action), () => {
       if (action === 'revert') {
         setAndStore([])
         setCommenting(null)
@@ -175,50 +177,50 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
   }
 
   const commit = async (): Promise<void> => {
-    if (!message.trim()) { onToast('先写一条提交信息', 'error'); return }
-    await act('正在提交…', async () => {
+    if (!message.trim()) { onToast(t('review.commitMessageRequired'), 'error'); return }
+    await act(t('review.committing'), async () => {
       const result = await api().reviewCommit(thread.id, message)
-      onToast(`已提交 ${result.hash} ${result.subject}`, 'success')
+      onToast(t('review.committed', { hash: result.hash, subject: result.subject }), 'success')
       setMessage('')
     })
   }
 
   const push = async (): Promise<void> => {
     if (!(await confirm({
-      title: '推送到远程仓库？',
-      body: `把「${diff?.branch || '当前分支'}」推到 origin。推上去的提交别人就能看到了。`,
-      okLabel: '推送'
+      title: t('review.pushTitle'),
+      body: t('review.pushBody', { branch: diff?.branch || t('review.currentBranch') }),
+      okLabel: t('review.push')
     }))) return
-    await act('正在推送…', async () => {
+    await act(t('review.pushing'), async () => {
       const result = await api().reviewPush(thread.id)
-      onToast(`已推送 ${result.branch}`, 'success')
+      onToast(t('review.pushed', { branch: result.branch }), 'success')
     })
   }
 
   const merge = async (): Promise<void> => {
-    if (worktree && worktree.dirty > 0) { onToast('工作树里还有没提交的改动，先提交或放弃再合并', 'error'); return }
+    if (worktree && worktree.dirty > 0) { onToast(t('review.mergeDirty'), 'error'); return }
     if (!(await confirm({
-      title: '合并回主分支？',
-      body: `把「${thread.worktree?.branch ?? '这个分支'}」上的提交合并进「${thread.worktree?.base ?? '主分支'}」。有冲突的话会自动撤回合并，不动任何文件。`,
-      okLabel: '合并'
+      title: t('review.mergeTitle'),
+      body: t('review.mergeBody', { branch: thread.worktree?.branch ?? t('review.thisBranch'), base: thread.worktree?.base ?? t('common.mainBranch') }),
+      okLabel: t('review.merge')
     }))) return
-    await act('正在合并…', async () => {
+    await act(t('review.merging'), async () => {
       const result = await api().reviewMerge(thread.id)
-      onToast(`已合并到 ${result.target}`, 'success')
+      onToast(t('review.mergedTo', { target: result.target }), 'success')
     })
   }
 
   const cleanWorktree = async (): Promise<void> => {
     const deleteBranch = (worktree?.unmerged ?? 0) === 0
-    const ok = await confirmLose('清理这个工作树？', [
-      worktree?.dirty ? `工作树里还有 ${worktree.dirty} 个没提交的文件，清理后这些改动就没了。` : '工作树里没有未提交的改动。',
+    const ok = await confirmLose(t('review.cleanTitle'), [
+      worktree?.dirty ? t('review.cleanDirty', { count: worktree.dirty }) : t('review.cleanNoDirty'),
       deleteBranch
-        ? '分支上的提交都已经合并，工作树目录和分支会一起删掉。'
-        : `分支上还有 ${worktree?.unmerged} 个提交没合并：工作树目录会删掉，分支会保留。`,
-      '这个任务之后回到本地模式，继续直接改项目目录。'
-    ].join(' '), '清理')
+        ? t('review.cleanMerged')
+        : t('review.cleanUnmerged', { count: worktree?.unmerged ?? 0 }),
+      t('review.cleanBackToLocal')
+    ].join(' '), t('review.clean'))
     if (!ok) return
-    await act('正在清理工作树…', () => api().worktreeRemove(thread.id, deleteBranch), () => onToast('工作树已清理', 'success'))
+    await act(t('review.cleaning'), () => api().worktreeRemove(thread.id, deleteBranch), () => onToast(t('review.cleaned'), 'success'))
   }
 
   const saveNote = (text: string): void => {
@@ -247,10 +249,10 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
     // 按文件和行号排好，Agent 读起来顺
     const ordered = [...notes].sort((a, b) => a.path.localeCompare(b.path) || a.line - b.line)
     const body = ordered.map((note, i) => `${i + 1}. ${note.path}:${note.line} —— ${note.text}`).join('\n')
-    onSendToAgent(`我在 Review 面板里对改动留了 ${ordered.length} 条批注，请逐条处理并说明改了什么：\n${body}`)
+    onSendToAgent(t('review.sendNotesPrompt', { count: ordered.length, body }))
     setAndStore([])
     setCommenting(null)
-    onToast(`已把 ${ordered.length} 条批注发给 Agent`, 'success')
+    onToast(t('review.notesSent', { count: ordered.length }), 'success')
   }
 
   const notesByLine = useMemo(() => {
@@ -268,12 +270,12 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
 
   return (
     <PanelShell title="Review" onClose={onClose} className="review-shell" right={
-      <button type="button" className="icon-btn icon-btn-xs" title="刷新" aria-label="刷新" data-testid="review-refresh" disabled={Boolean(busy)} onClick={() => { void load() }}>
+      <button type="button" className="icon-btn icon-btn-xs" title={t('common.refresh')} aria-label={t('common.refresh')} data-testid="review-refresh" disabled={Boolean(busy)} onClick={() => { void load() }}>
         <RotateCcw size={14} />
       </button>
     }>
       {confirmDialog}
-      <div className="review-tabs segmented" role="tablist" aria-label="改动范围">
+      <div className="review-tabs segmented" role="tablist" aria-label={t('review.scopeLabel')}>
         {SCOPES.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={scope === item.id} data-testid={`review-scope-${item.id}`}
             className={`segment ${scope === item.id ? 'segment-on' : ''}`}
@@ -283,7 +285,7 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
               setDiff(null)
               setScope(item.id)
             }}>
-            {item.label}
+            {t(item.labelKey)}
           </button>
         ))}
       </div>
@@ -295,38 +297,38 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
       {diff && !diff.error && (
         <>
           <div className="review-summary">
-            <span className="review-branch" title={diff.upstream ? `上游 ${diff.upstream}` : undefined}>
-              <GitBranch size={13} />{diff.branch || '（还没有提交）'}
+            <span className="review-branch" title={diff.upstream ? t('review.upstream', { name: diff.upstream }) : undefined}>
+              <GitBranch size={13} />{diff.branch || t('review.noCommitsYet')}
               {diff.ahead !== null && diff.behind !== null && <span className="review-tracking"> ↑{diff.ahead} ↓{diff.behind}</span>}
             </span>
             {files.length > 0 && (
               <span className="review-counts" data-testid="review-counts">
-                {files.length} 个文件 <b className="diff-add-text">+{total.add}</b> <b className="diff-del-text">−{total.del}</b>
+                {t('review.fileCount', { count: files.length })} <b className="diff-add-text">+{total.add}</b> <b className="diff-del-text">−{total.del}</b>
               </span>
             )}
           </div>
-          {scope === 'branch' && diff.base && <div className="review-muted">对比起点：{diff.base}</div>}
+          {scope === 'branch' && diff.base && <div className="review-muted">{t('review.base', { base: diff.base })}</div>}
 
           {scope !== 'branch' && files.length > 0 && (
             <div className="review-bulk">
               {scope === 'unstaged' ? (
                 <>
                   <button type="button" className="btn btn-ghost" data-testid="review-stage-all" disabled={Boolean(busy)} onClick={() => { void allAction('stage') }}>
-                    <Check size={13} />全部暂存
+                    <Check size={13} />{t('review.stageAll')}
                   </button>
                   <button type="button" className="btn btn-ghost btn-danger-text" data-testid="review-revert-all" disabled={Boolean(busy)} onClick={() => { void allAction('revert') }}>
-                    <Undo2 size={13} />全部放弃
+                    <Undo2 size={13} />{t('review.discardAll')}
                   </button>
                 </>
               ) : (
                 <button type="button" className="btn btn-ghost" data-testid="review-unstage-all" disabled={Boolean(busy)} onClick={() => { void allAction('unstage') }}>
-                  <RotateCcw size={13} />全部取消暂存
+                  <RotateCcw size={13} />{t('review.unstageAll')}
                 </button>
               )}
             </div>
           )}
 
-          {files.length === 0 && <div className="panel-empty" data-testid="review-empty">{SCOPES.find((item) => item.id === scope)?.empty}</div>}
+          {files.length === 0 && <div className="panel-empty" data-testid="review-empty">{t(SCOPES.find((item) => item.id === scope)?.emptyKey ?? 'review.scopeUnstagedEmpty')}</div>}
 
           {files.map((file) => {
             // 改动很大的文件默认折叠，点开看过一次就一直开着
@@ -347,26 +349,26 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
                 <header className="review-file-head">
                   <button type="button" className="review-file-toggle" aria-expanded={open} onClick={toggleFile}>
                     {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                    <span className={`review-status review-status-${file.status}`}>{STATUS_LABEL[file.status]}</span>
+                    <span className={`review-status review-status-${file.status}`}>{t(STATUS_LABEL_KEYS[file.status])}</span>
                     <span className="review-path" title={file.path}>{file.path}</span>
-                    {fileNotes > 0 && <span className="review-note-count" title={`${fileNotes} 条批注`}><MessageSquare size={12} />{fileNotes}</span>}
+                    {fileNotes > 0 && <span className="review-note-count" title={t('review.noteCountTitle', { count: fileNotes })}><MessageSquare size={12} />{fileNotes}</span>}
                     {file.hunks.length > 0 && <span className="review-file-counts"><b className="diff-add-text">+{fileCounts.add}</b> <b className="diff-del-text">−{fileCounts.del}</b></span>}
                   </button>
                   {scope !== 'branch' && !file.tooLarge && (
                     <span className="review-file-actions">
                       {scope === 'unstaged' ? (
                         <>
-                          <button type="button" className="btn btn-ghost" title="这个文件的全部改动都暂存" data-testid="review-stage-file" disabled={Boolean(busy)}
-                            onClick={() => { void fileAction(file, 'stage') }}><Check size={13} />暂存</button>
-                          <button type="button" className="btn btn-ghost btn-danger-text" title="放弃这个文件的全部改动" data-testid="review-revert-file" disabled={Boolean(busy)}
-                            onClick={() => { void fileAction(file, 'revert') }}><Undo2 size={13} />放弃</button>
+                          <button type="button" className="btn btn-ghost" title={t('review.stageFileTitle')} data-testid="review-stage-file" disabled={Boolean(busy)}
+                            onClick={() => { void fileAction(file, 'stage') }}><Check size={13} />{t('review.stage')}</button>
+                          <button type="button" className="btn btn-ghost btn-danger-text" title={t('review.discardFileTitle2')} data-testid="review-revert-file" disabled={Boolean(busy)}
+                            onClick={() => { void fileAction(file, 'revert') }}><Undo2 size={13} />{t('review.discard')}</button>
                         </>
                       ) : (
                         <>
-                          <button type="button" className="btn btn-ghost" title="取消暂存这个文件（改动留在工作区）" data-testid="review-unstage-file" disabled={Boolean(busy)}
-                            onClick={() => { void fileAction(file, 'unstage') }}><RotateCcw size={13} />取消暂存</button>
-                          <button type="button" className="btn btn-ghost btn-danger-text" title="把这个文件恢复成上次提交的样子" data-testid="review-revert-file" disabled={Boolean(busy)}
-                            onClick={() => { void fileAction(file, 'revert') }}><Undo2 size={13} />放弃</button>
+                          <button type="button" className="btn btn-ghost" title={t('review.unstageFileTitle')} data-testid="review-unstage-file" disabled={Boolean(busy)}
+                            onClick={() => { void fileAction(file, 'unstage') }}><RotateCcw size={13} />{t('review.unstage')}</button>
+                          <button type="button" className="btn btn-ghost btn-danger-text" title={t('review.restoreFileTitle')} data-testid="review-revert-file" disabled={Boolean(busy)}
+                            onClick={() => { void fileAction(file, 'revert') }}><Undo2 size={13} />{t('review.discard')}</button>
                         </>
                       )}
                     </span>
@@ -374,7 +376,7 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
                 </header>
                 {open && (
                   file.binary ? (
-                    <div className="review-nodiff">二进制文件，不显示内容。</div>
+                    <div className="review-nodiff">{t('review.binary')}</div>
                   ) : (
                     <div className="review-hunks">
                       {file.hunks.map((hunk) => (
@@ -385,17 +387,17 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
                               <span className="review-hunk-actions">
                                 {scope === 'unstaged' ? (
                                   <>
-                                    <button type="button" className="btn btn-ghost btn-accept" title="接受这块：加入暂存区" data-testid="review-stage-hunk" disabled={Boolean(busy)}
-                                      onClick={() => { void hunkAction(file, hunk, 'stage') }}><Check size={13} />接受</button>
-                                    <button type="button" className="btn btn-ghost btn-danger-text" title="放弃这块：从文件里撤掉" data-testid="review-revert-hunk" disabled={Boolean(busy)}
-                                      onClick={() => { void hunkAction(file, hunk, 'revert') }}><X size={13} />放弃</button>
+                                    <button type="button" className="btn btn-ghost btn-accept" title={t('review.acceptHunkTitle')} data-testid="review-stage-hunk" disabled={Boolean(busy)}
+                                      onClick={() => { void hunkAction(file, hunk, 'stage') }}><Check size={13} />{t('review.accept')}</button>
+                                    <button type="button" className="btn btn-ghost btn-danger-text" title={t('review.discardHunkTitle2')} data-testid="review-revert-hunk" disabled={Boolean(busy)}
+                                      onClick={() => { void hunkAction(file, hunk, 'revert') }}><X size={13} />{t('review.discard')}</button>
                                   </>
                                 ) : (
                                   <>
-                                    <button type="button" className="btn btn-ghost" title="取消暂存：改动留在工作区" data-testid="review-unstage-hunk" disabled={Boolean(busy)}
-                                      onClick={() => { void hunkAction(file, hunk, 'unstage') }}><RotateCcw size={13} />取消暂存</button>
-                                    <button type="button" className="btn btn-ghost btn-danger-text" title="撤回：暂存区和工作区里都撤掉" data-testid="review-revert-hunk" disabled={Boolean(busy)}
-                                      onClick={() => { void hunkAction(file, hunk, 'revert-staged') }}><X size={13} />撤回</button>
+                                    <button type="button" className="btn btn-ghost" title={t('review.unstageHunkTitle')} data-testid="review-unstage-hunk" disabled={Boolean(busy)}
+                                      onClick={() => { void hunkAction(file, hunk, 'unstage') }}><RotateCcw size={13} />{t('review.unstage')}</button>
+                                    <button type="button" className="btn btn-ghost btn-danger-text" title={t('review.revertHunkTitle')} data-testid="review-revert-hunk" disabled={Boolean(busy)}
+                                      onClick={() => { void hunkAction(file, hunk, 'revert-staged') }}><X size={13} />{t('review.revert')}</button>
                                   </>
                                 )}
                               </span>
@@ -422,8 +424,8 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
                                       <button
                                         type="button"
                                         className={`diff-comment-btn ${lineNotes.length ? 'diff-comment-btn-noted' : ''}`}
-                                        title={lineNotes.length ? `${lineNotes.length} 条批注，点击查看或修改` : '给这一行留条批注'}
-                                        aria-label={lineNotes.length ? '修改批注' : '添加批注'}
+                                        title={lineNotes.length ? t('review.lineNotesTitle', { count: lineNotes.length }) : t('review.addNoteTitle')}
+                                        aria-label={lineNotes.length ? t('review.editNote') : t('review.addNote')}
                                         data-testid="diff-comment"
                                         onClick={() => setCommenting(isCommenting
                                           ? null
@@ -447,7 +449,7 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
                 )}
                 {!open && (
                   <button type="button" className="review-expand" onClick={toggleFile}>
-                    {file.tooLarge ? '改动很大，点开查看' : '已折叠，点开查看'}
+                    {file.tooLarge ? t('review.tooLarge') : t('review.collapsed')}
                   </button>
                 )}
               </section>
@@ -456,12 +458,12 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
 
           {notes.length > 0 && (
             <div className="review-send" data-testid="review-send">
-              <span><MessageSquare size={13} />{notes.length} 条批注</span>
-              <button type="button" className="btn btn-ghost" title="清空全部批注" disabled={Boolean(busy)} onClick={() => { setAndStore([]); setCommenting(null) }}>
-                <Trash2 size={13} />清空
+              <span><MessageSquare size={13} />{t('review.notesCount', { count: notes.length })}</span>
+              <button type="button" className="btn btn-ghost" title={t('review.clearNotesTitle')} disabled={Boolean(busy)} onClick={() => { setAndStore([]); setCommenting(null) }}>
+                <Trash2 size={13} />{t('review.clear')}
               </button>
               <button type="button" className="btn btn-primary" data-testid="review-send-notes" disabled={Boolean(busy)} onClick={sendNotes}>
-                <Send size={13} />发给 Agent
+                <Send size={13} />{t('review.sendToAgent')}
               </button>
             </div>
           )}
@@ -469,14 +471,14 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
       )}
 
       <div className="review-commit">
-        <textarea value={message} data-testid="review-commit-message" rows={3} placeholder="提交信息，比如：feat: 修复登录跳转" aria-label="提交信息"
+        <textarea value={message} data-testid="review-commit-message" rows={3} placeholder={t('review.commitPlaceholder')} aria-label={t('review.commitMessageLabel')} 
           onChange={(event) => setMessage(event.target.value)} />
         <div className="review-commit-actions">
           <button type="button" className="btn btn-primary" data-testid="review-commit" disabled={Boolean(busy) || !message.trim()} onClick={() => { void commit() }}>
-            <GitCommitHorizontal size={14} />提交
+            <GitCommitHorizontal size={14} />{t('review.commit')}
           </button>
-          <button type="button" className="btn" data-testid="review-push" disabled={Boolean(busy)} title="推送当前分支到 origin" onClick={() => { void push() }}>
-            推送{diff?.ahead ? `（${diff.ahead} 个提交）` : ''}
+          <button type="button" className="btn" data-testid="review-push" disabled={Boolean(busy)} title={t('review.pushTitle2')} onClick={() => { void push() }}>
+            {diff?.ahead ? t('review.pushAhead', { count: diff.ahead }) : t('review.push')}
           </button>
         </div>
         {commits.length > 0 && (
@@ -492,19 +494,19 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
 
       {isWorktree && (
         <div className="review-worktree" data-testid="review-worktree">
-          <div className="section-title"><span>工作树</span></div>
+          <div className="section-title"><span>{t('common.worktree')}</span></div>
           <p className="review-muted">
-            分支 <code>{thread.worktree?.branch ?? '…'}</code>，基于 <code>{thread.worktree?.base ?? '…'}</code>。
-            {worktree && worktree.dirty > 0 && <> 有 <b className="diff-del-text">{worktree.dirty}</b> 个文件没提交。</>}
-            {worktree && worktree.unmerged > 0 && <> 有 <b>{worktree.unmerged}</b> 个提交还没合并回主分支。</>}
-            {worktree && worktree.dirty === 0 && worktree.unmerged === 0 && <> 改动都已经合并了。</>}
+            {t('review.worktreeBranch', { branch: thread.worktree?.branch ?? '…', base: thread.worktree?.base ?? '…' })}
+            {worktree && worktree.dirty > 0 && t('review.worktreeDirty', { count: worktree.dirty })}
+            {worktree && worktree.unmerged > 0 && t('review.worktreeUnmerged', { count: worktree.unmerged })}
+            {worktree && worktree.dirty === 0 && worktree.unmerged === 0 && t('review.worktreeMerged')}
           </p>
           <div className="review-worktree-actions">
             <button type="button" className="btn" data-testid="review-merge" disabled={Boolean(busy) || (worktree?.dirty ?? 0) > 0} onClick={() => { void merge() }}>
-              <GitMerge size={14} />合并回 {thread.worktree?.base ?? '主分支'}
+              <GitMerge size={14} />{t('review.mergeBackTo', { base: thread.worktree?.base ?? t('common.mainBranch') })}
             </button>
             <button type="button" className="btn btn-danger-text" data-testid="review-clean-worktree" disabled={Boolean(busy) || isActive(thread)} onClick={() => { void cleanWorktree() }}>
-              <Trash2 size={13} />清理工作树
+              <Trash2 size={13} />{t('review.cleanWorktree')}
             </button>
           </div>
         </div>
@@ -514,6 +516,7 @@ export function ReviewPanel({ thread, onClose, onSendToAgent, onToast }: {
 }
 
 function NoteEditor({ initial, onSave, onCancel }: { initial: string; onSave: (text: string) => void; onCancel: () => void }): React.JSX.Element {
+  const { t } = useI18n()
   const [value, setValue] = useState(initial)
   return (
     <div className="note-editor" data-testid="note-editor">
@@ -522,7 +525,7 @@ function NoteEditor({ initial, onSave, onCancel }: { initial: string; onSave: (t
         rows={3}
         value={value}
         data-testid="note-input"
-        placeholder="对这一行有什么想说的？比如：这里要判空"
+        placeholder={t('review.notePlaceholder')}
         onChange={(event) => setValue(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return
@@ -532,10 +535,10 @@ function NoteEditor({ initial, onSave, onCancel }: { initial: string; onSave: (t
         }}
       />
       <div className="note-editor-actions">
-        <span className="review-muted">Ctrl+Enter 保存</span>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>取消</button>
+        <span className="review-muted">{t('review.noteSaveHint')}</span>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('common.cancel')}</button>
         <button type="button" className="btn btn-primary" data-testid="note-save" onClick={() => onSave(value)}>
-          {initial ? '保存' : '留下批注'}<Pencil size={12} />
+          {initial ? t('common.save') : t('review.leaveNote')}<Pencil size={12} />
         </button>
       </div>
     </div>

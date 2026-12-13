@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, ChevronRight, AtSign, FileCode2, Folder, FolderOpen, RefreshCw } from 'lucide-react'
 import type { ThreadData } from '../logic/threads'
 import { api, errorMessage } from '../api'
-import { formatTokens, plural } from '../logic/format'
+import { useI18n } from '../i18n'
 import { PanelShell } from './PanelShell'
 
 type ToastLevel = 'info' | 'success' | 'error'
@@ -54,6 +54,7 @@ export function FileTreePanel({ thread, onInsert, onClose, onToast }: {
   onClose: () => void
   onToast: (message: string, level?: ToastLevel) => void
 }): React.JSX.Element {
+  const { t } = useI18n()
   const [files, setFiles] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -116,18 +117,18 @@ export function FileTreePanel({ thread, onInsert, onClose, onToast }: {
     })
 
   return (
-    <PanelShell title="文件" onClose={onClose} className="files-shell" right={
+    <PanelShell title={t('files.title')} onClose={onClose} className="files-shell" right={
       <>
-        {files && <span className="panel-meta">{plural(total, '个文件')}</span>}
-        <button type="button" className="icon-btn icon-btn-xs" title="刷新" aria-label="刷新" data-testid="files-refresh" onClick={() => { void load() }}>
+        {files && <span className="panel-meta">{t('format.fileCount', { count: total.toLocaleString('en-US') })}</span>}
+        <button type="button" className="icon-btn icon-btn-xs" title={t('common.refresh')} aria-label={t('common.refresh')} data-testid="files-refresh" onClick={() => { void load() }}>
           <RefreshCw size={14} />
         </button>
       </>
     }>
       <div className="tree">
-        {files === null && !error && <div className="panel-empty">正在读取…</div>}
+        {files === null && !error && <div className="panel-empty">{t('common.loading')}</div>}
         {error && <div className="panel-error" data-testid="files-error">{error}</div>}
-        {files && tree.length === 0 && <div className="panel-empty">这个目录是空的</div>}
+        {files && tree.length === 0 && <div className="panel-empty">{t('files.emptyDir')}</div>}
         {render(tree, 0)}
       </div>
       <div className="file-preview">
@@ -135,15 +136,15 @@ export function FileTreePanel({ thread, onInsert, onClose, onToast }: {
           <>
             <div className="file-preview-head">
               <span className="file-preview-path" title={selected.path}>{selected.path}</span>
-              <button type="button" className="btn btn-ghost" data-testid="file-reference" title="把 @路径 插到输入框里（双击文件名也行）"
+              <button type="button" className="btn btn-ghost" data-testid="file-reference" title={t('files.referenceTitle')}
                 onClick={() => onInsert(`@${selected.path} `)}>
-                <AtSign size={13} />引用到输入框
+                <AtSign size={13} />{t('files.reference')}
               </button>
             </div>
             <pre className="file-preview-body" data-testid="file-preview">{selected.content}</pre>
           </>
         ) : (
-          <div className="panel-empty">点一个文件看内容。双击或者按"引用"可以把 <code>@src/app.ts</code> 这样的路径插到输入框里，Agent 就知道你说的是哪个文件。</div>
+          <div className="panel-empty">{t('files.emptyPreviewBefore')} <code>@src/app.ts</code> {t('files.emptyPreviewAfter')}</div>
         )}
       </div>
     </PanelShell>

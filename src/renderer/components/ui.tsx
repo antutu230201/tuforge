@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type R
 import { createPortal } from 'react-dom'
 import { CircleAlert, X } from 'lucide-react'
 import { formatKeys } from '../logic/shortcuts'
+import { localizeKnownText, useI18n } from '../i18n'
 
 // ───────────── Esc 的调度 ─────────────
 // 界面上同时只该有一样东西响应 Esc。弹层打开时把"怎么关掉自己"登记到这里，
@@ -116,19 +117,29 @@ export function useConfirm(): [(options: ConfirmOptions) => Promise<boolean>, Re
     setCurrent(null)
   }
   const dialog = current ? (
-    <Dialog title={current.title} onClose={() => close(false)} width={440}>
+    <ConfirmDialog current={current} onClose={close} />
+  ) : null
+  return [confirm, dialog]
+}
+
+function ConfirmDialog({ current, onClose }: {
+  current: ConfirmOptions
+  onClose: (result: boolean) => void
+}): React.JSX.Element {
+  const { t } = useI18n()
+  return (
+    <Dialog title={current.title} onClose={() => onClose(false)} width={440}>
       <DialogBody>
         {current.body && <div className="dialog-text">{current.body}</div>}
         <DialogFooter>
-          <button type="button" className="btn" onClick={() => close(false)}>{current.cancelLabel ?? '取消'}</button>
-          <button type="button" className={`btn ${current.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => close(true)} data-autofocus>
-            {current.okLabel ?? '确定'}
+          <button type="button" className="btn" onClick={() => onClose(false)}>{current.cancelLabel ?? t('common.cancel')}</button>
+          <button type="button" className={`btn ${current.danger ? 'btn-danger' : 'btn-primary'}`} onClick={() => onClose(true)} data-autofocus>
+            {current.okLabel ?? t('common.confirm')}
           </button>
         </DialogFooter>
       </DialogBody>
     </Dialog>
-  ) : null
-  return [confirm, dialog]
+  )
 }
 
 export function Dialog({ title, subtitle, onClose, width = 560, children }: {
@@ -138,6 +149,7 @@ export function Dialog({ title, subtitle, onClose, width = 560, children }: {
   width?: number
   children: ReactNode
 }): React.JSX.Element {
+  const { t } = useI18n()
   const root = useRef<HTMLDivElement>(null)
   useEscape(onClose)
   useEffect(() => {
@@ -172,7 +184,7 @@ export function Dialog({ title, subtitle, onClose, width = 560, children }: {
             <h2>{title}</h2>
             {subtitle && <div className="dialog-subtitle">{subtitle}</div>}
           </div>
-          <button type="button" className="icon-btn dialog-close" onClick={onClose} aria-label="关闭"><X size={16} /></button>
+          <button type="button" className="icon-btn dialog-close" onClick={onClose} aria-label={t('common.close')}><X size={16} /></button>
         </header>
         {children}
       </div>
@@ -206,13 +218,14 @@ export interface ToastItem {
 }
 
 export function ToastViewport({ items, onDismiss }: { items: ToastItem[]; onDismiss: (id: number) => void }): React.JSX.Element {
+  const { lang, t } = useI18n()
   return createPortal(
     <div className="toast-viewport" aria-live="polite">
       {items.map((toast) => (
         <div key={toast.id} className={`toast toast-${toast.level}`}>
           {toast.level === 'error' && <CircleAlert size={15} />}
-          <span>{toast.message}</span>
-          <button type="button" className="toast-close" onClick={() => onDismiss(toast.id)} aria-label="关闭提示"><X size={13} /></button>
+          <span>{localizeKnownText(lang, toast.message)}</span>
+          <button type="button" className="toast-close" onClick={() => onDismiss(toast.id)} aria-label={t('common.closeToast')}><X size={13} /></button>
         </div>
       ))}
     </div>,

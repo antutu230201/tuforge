@@ -8,7 +8,7 @@ import type { FollowUp } from '../logic/threads'
 import { suggestCommands, type Command } from '../logic/commands'
 import { api, errorMessage } from '../api'
 import { ModelPicker } from './ModelPicker'
-import { t, type Language } from '../i18n'
+import { useI18n } from '../i18n'
 import { Popover } from './ui'
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
@@ -27,7 +27,7 @@ type Menu =
 type ToastLevel = 'info' | 'success' | 'error'
 
 export function Composer({ value, onChange, onSend, onStop, busy, followUps, onUnqueue, isolation, isolationLocked, onIsolationChange,
-  settings, onSaveSettings, language = 'zh', planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval
+  settings, onSaveSettings, planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval
 }: {
   value: string
   onChange: (value: string) => void
@@ -43,7 +43,6 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   isolationLocked: boolean
   onIsolationChange: (mode: IsolationMode) => void
   settings: Settings
-  language?: Language
   onSaveSettings: (patch: Partial<Settings>) => Promise<unknown> | unknown
   planMode: boolean
   onPlanMode: (next: boolean) => void
@@ -57,6 +56,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   /** 有等你确认的调用时才传：空输入框里的回车 / Esc 就是允许 / 拒绝 */
   onApproval?: (ok: boolean) => void
 }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [image, setImage] = useState<string | null>(null)
@@ -81,14 +81,14 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
     }
     if (transcribing) return
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      onToast('当前环境不支持录音。可以用系统输入法的语音输入代替。', 'error')
+      onToast(t('composer.voiceUnsupported'), 'error')
       return
     }
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true })
     } catch {
-      onToast('没有麦克风权限，没法语音输入。在系统设置里允许 TuForge 用麦克风，或用系统输入法的语音输入。', 'error')
+      onToast(t('composer.voiceNoPermission'), 'error')
       return
     }
     const recorder = new MediaRecorder(stream)
@@ -119,7 +119,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
     recorderRef.current = recorder
     setListening(true)
     recorder.start()
-    onToast('正在录音，说完再点一下麦克风', 'info')
+    onToast(t('composer.voiceRecordingToast'), 'info')
     inputRef.current?.focus()
   }
 
@@ -140,7 +140,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
 
   /** 每次输入后看看光标前是不是一条命令或者一个 @ 引用 */
   const updateMenu = (text: string, caret: number): void => {
-    const commands = suggestCommands(text, caret)
+    const commands = suggestCommands(text, caret, lang)
     if (commands.length) {
       setMenu({ kind: 'command', items: commands })
       return
@@ -243,7 +243,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
       return
     }
     if (file.size > MAX_IMAGE_BYTES) {
-      onToast('图片不能超过 4 MB', 'error')
+      onToast(t('composer.imageTooLarge'), 'error')
       return
     }
     const reader = new FileReader()
@@ -267,8 +267,8 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
         <div className="followup-queue" data-testid="followup-queue">
           {followUps.map((followUp, i) => (
             <span key={followUp.id} className="followup-chip" title={followUp.text}>
-              <Clock size={12} />排队 {i + 1}：{followUp.text.slice(0, 40)}
-              <button type="button" title="取消这条排队" onClick={() => onUnqueue(followUp.id)} aria-label="取消排队"><X size={12} /></button>
+              <Clock size={12} />{t('composer.queuedItem', { index: i + 1, text: followUp.text.slice(0, 40) })}
+              <button type="button" title={t('composer.cancelQueuedTitle')} onClick={() => onUnqueue(followUp.id)} aria-label={t('app.cancelQueue')}><X size={12} /></button>
             </span>
           ))}
         </div>
@@ -276,8 +276,8 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
       <div className={`composer ${menu ? 'composer-menu-open' : ''}`} ref={wrapRef} onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
         {image && (
           <div className="attach-chip">
-            <img src={image} alt="附件预览" className="attach-thumb" />
-            <button type="button" onClick={() => setImage(null)} aria-label="移除附件"><X size={12} /></button>
+            <img src={image} alt={t('composer.attachmentPreview')} className="attach-thumb" />
+            <button type="button" onClick={() => setImage(null)} aria-label={t('composer.removeAttachment')}><X size={12} /></button>
           </div>
         )}
         <textarea
@@ -285,7 +285,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
           rows={1}
           value={value}
           data-testid="composer-input"
-          placeholder={busy ? '任务运行中，现在输入的内容会在这一轮结束后自动发送' : t(language, 'composer.placeholder')}
+          placeholder={busy ? t('composer.placeholderBusy') : t('composer.placeholder')}
           onChange={(event) => {
             onChange(event.target.value)
             updateMenu(event.target.value, event.target.selectionStart ?? event.target.value.length)
@@ -325,48 +325,48 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
         )}
         <div className="composer-bar">
           <div className="composer-tools">
-            <label className="icon-btn" title="添加图片附件">
+            <label className="icon-btn" title={t('composer.addImage')}>
               <Paperclip size={16} />
               <input type="file" accept="image/*" hidden data-testid="attach-input" onChange={(event) => { addImage(event.target.files?.[0]); event.target.value = '' }} />
             </label>
-            <button type="button" className={`icon-btn ${listening ? 'icon-btn-on' : ''}`} title={listening ? '正在录音，点一下结束并转成文字' : transcribing ? '正在转写…' : '语音输入（录音后用当前服务商转写）'}
-              aria-label="语音输入" aria-pressed={listening} data-testid="voice-input" onClick={() => { void toggleVoice() }}>
+            <button type="button" className={`icon-btn ${listening ? 'icon-btn-on' : ''}`} title={listening ? t('composer.voiceRecording') : transcribing ? t('composer.voiceTranscribing') : t('composer.voiceInputTitle')}
+              aria-label={t('composer.voiceInput')} aria-pressed={listening} data-testid="voice-input" onClick={() => { void toggleVoice() }}>
               <Mic size={16} />
             </button>
             {isolationLocked ? (
-              <span className="pill pill-static" data-testid="isolation-badge" title={isolation === 'worktree' ? '这个任务在独立的 git 工作树里进行' : '这个任务直接修改项目目录'}>
+              <span className="pill pill-static" data-testid="isolation-badge" title={isolation === 'worktree' ? t('composer.isolationWorktreeTitle') : t('composer.isolationLocalTitle')}>
                 {isolation === 'worktree' ? <GitBranch size={13} /> : <FolderRoot size={13} />}
-                {isolation === 'worktree' ? '工作树' : '本地'}
+                {isolation === 'worktree' ? t('common.worktree') : t('common.local')}
               </span>
             ) : (
-              <span className="pill-group" role="radiogroup" aria-label="工作环境" data-testid="isolation-switch">
+              <span className="pill-group" role="radiogroup" aria-label={t('composer.environment')} data-testid="isolation-switch">
                 <button type="button" role="radio" aria-checked={isolation === 'local'} className={`pill ${isolation === 'local' ? 'pill-on' : ''}`}
-                  title="直接在项目目录里修改" onClick={() => onIsolationChange('local')}>
-                  <FolderRoot size={13} />本地
+                  title={t('composer.localTitle')} onClick={() => onIsolationChange('local')}>
+                  <FolderRoot size={13} />{t('common.local')}
                 </button>
                 <button type="button" role="radio" aria-checked={isolation === 'worktree'} className={`pill ${isolation === 'worktree' ? 'pill-on' : ''}`}
-                  title="为这个任务单独建一个 git 工作树和分支，不影响你正在改的代码" data-testid="isolation-worktree" onClick={() => onIsolationChange('worktree')}>
-                  <GitBranch size={13} />工作树
+                  title={t('composer.worktreeTitle')} data-testid="isolation-worktree" onClick={() => onIsolationChange('worktree')}>
+                  <GitBranch size={13} />{t('common.worktree')}
                 </button>
               </span>
             )}
-            <button type="button" className={`pill ${planMode ? 'pill-on' : ''}`} data-testid="plan-mode" title="先让 Agent 出计划，你确认后再动手"
+            <button type="button" className={`pill ${planMode ? 'pill-on' : ''}`} data-testid="plan-mode" title={t('composer.planModeTitle')}
               onClick={() => onPlanMode(!planMode)}>
-              <ListChecks size={13} />计划模式
+              <ListChecks size={13} />{t('composer.planMode')}
             </button>
-            <button type="button" className={`pill ${nightQueue ? 'pill-on' : ''}`} data-testid="night-queue" title="不在折扣时段的话先排队，到点自动发送"
+            <button type="button" className={`pill ${nightQueue ? 'pill-on' : ''}`} data-testid="night-queue" title={t('composer.nightQueueTitle')}
               onClick={() => onNightMode(!nightQueue)}>
-              <MoonStar size={13} />夜间排队
+              <MoonStar size={13} />{t('composer.nightQueue')}
             </button>
-            <button type="button" className="pill" data-testid="permission-mode" title="自动执行：改文件、跑命令不用逐个确认。逐个审批：每个写操作都要你点允许"
+            <button type="button" className="pill" data-testid="permission-mode" title={t('composer.permissionTitle')}
               onClick={() => onPermissionMode(auto ? 'ask' : 'auto')}>
-              {auto ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}{auto ? '自动执行' : '逐个审批'}
+              {auto ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}{auto ? t('composer.autoRun') : t('composer.askEach')}
             </button>
           </div>
           <div className="composer-send">
             <ModelPicker settings={settings} onSave={onSaveSettings} onToast={onToast} />
             {busy && (
-              <button type="button" className="send-btn send-btn-stop" data-testid="stop-btn" title="停止当前任务（Esc）" onClick={onStop}>
+              <button type="button" className="send-btn send-btn-stop" data-testid="stop-btn" title={t('composer.stopTitle')} onClick={onStop}>
                 <Square size={13} />
               </button>
             )}
@@ -375,7 +375,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
               className="send-btn"
               data-testid="send-btn"
               disabled={!canSend}
-              title={busy ? '排队：这一轮结束后自动发送' : '发送（Enter 或 Ctrl+Enter）'}
+              title={busy ? t('composer.queueTitle') : t('composer.sendTitle')}
               onClick={() => { setImage(null); onSend(image ?? undefined) }}
             >
               <ArrowUp size={17} />
@@ -384,10 +384,10 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
         </div>
       </div>
       <div className="composer-hint">
-        <span><kbd className="kbd">Enter</kbd> 发送</span>
-        <span><kbd className="kbd">Shift+Enter</kbd> 换行</span>
-        <span><kbd className="kbd">Ctrl+Shift+M</kbd> 模型</span>
-        <button type="button" className="link-btn" onClick={onOpenAutomations}>定时任务</button>
+        <span><kbd className="kbd">Enter</kbd> {t('composer.hintSend')}</span>
+        <span><kbd className="kbd">Shift+Enter</kbd> {t('composer.hintNewline')}</span>
+        <span><kbd className="kbd">Ctrl+Shift+M</kbd> {t('composer.hintModel')}</span>
+        <button type="button" className="link-btn" onClick={onOpenAutomations}>{t('common.automations')}</button>
       </div>
     </div>
   )

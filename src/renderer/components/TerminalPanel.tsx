@@ -6,6 +6,7 @@ import type { ThreadData } from '../logic/threads'
 import { api, errorMessage } from '../api'
 import { formatTime } from '../logic/format'
 import { PanelShell } from './PanelShell'
+import { useI18n } from '../i18n'
 
 type ToastLevel = 'info' | 'success' | 'error'
 
@@ -21,6 +22,7 @@ interface TerminalTask extends TaskSnapshot {
 }
 
 export function TerminalPanel({ thread, onClose, onToast }: { thread: ThreadData; onClose: () => void; onToast: (message: string, level?: ToastLevel) => void }): React.JSX.Element {
+  const { lang, t } = useI18n()
   const [tasks, setTasks] = useState<TerminalTask[]>([])
   const [selected, setSelected] = useState<number | null>(null)
   const [command, setCommand] = useState('')
@@ -117,19 +119,19 @@ export function TerminalPanel({ thread, onClose, onToast }: { thread: ThreadData
   }
 
   return (
-    <PanelShell title="终端" onClose={onClose} right={
-      <button type="button" className="icon-btn icon-btn-xs" title="清掉已经结束的任务" aria-label="清掉已经结束的任务" data-testid="terminal-clear" onClick={() => { void clearFinished() }}>
+    <PanelShell title={t('terminal.title')} onClose={onClose} right={
+      <button type="button" className="icon-btn icon-btn-xs" title={t('terminal.clearFinished')} aria-label={t('terminal.clearFinished')} data-testid="terminal-clear" onClick={() => { void clearFinished() }}>
         <Trash2 size={14} />
       </button>
     }>
       <form className="term-input" onSubmit={(event) => { event.preventDefault(); void run() }}>
-        <input value={command} data-testid="terminal-input" placeholder="在这个任务的工作目录里执行命令，如 npm test" aria-label="要执行的命令"
+        <input value={command} data-testid="terminal-input" placeholder={t('terminal.placeholder')} aria-label={t('terminal.commandLabel')}
           onChange={(event) => setCommand(event.target.value)} />
-        <button type="submit" className="btn btn-primary" data-testid="terminal-run" disabled={starting || !command.trim()}><Play size={13} />运行</button>
+        <button type="submit" className="btn btn-primary" data-testid="terminal-run" disabled={starting || !command.trim()}><Play size={13} />{t('terminal.run')}</button>
       </form>
-      <div className="term-tasks" role="tablist" aria-label="命令记录">
+      <div className="term-tasks" role="tablist" aria-label={t('terminal.historyLabel')}>
         {tasks.length === 0 && (
-          <div className="panel-empty">还没有运行过命令，上面输入一条试试。Agent 在后台启动的开发服务器也会出现在这里。</div>
+          <div className="panel-empty">{t('terminal.empty')}</div>
         )}
         {tasks.map((task) => (
           <div key={task.id} className={`term-task ${task.id === selected ? 'term-task-on' : ''}`} data-testid="terminal-task">
@@ -138,10 +140,10 @@ export function TerminalPanel({ thread, onClose, onToast }: { thread: ThreadData
                 {task.running ? <Loader2 size={12} className="spin" /> : <span className={`status-dot ${task.exitCode === 0 ? 'status-done' : 'status-blocked'}`} />}
               </span>
               <span className="term-task-cmd">{task.command.split('\n')[0]}</span>
-              <span className="term-task-meta">{task.running ? '运行中' : `退出码 ${task.exitCode}`} · {formatTime(task.startedAt)}</span>
+              <span className="term-task-meta">{task.running ? t('common.running') : t('terminal.exitCode', { code: task.exitCode ?? '' })} · {formatTime(task.startedAt, Date.now(), lang)}</span>
             </button>
             {task.running && (
-              <button type="button" className="icon-btn icon-btn-xs icon-btn-danger" title="停止" aria-label="停止这个任务" data-testid="terminal-stop"
+              <button type="button" className="icon-btn icon-btn-xs icon-btn-danger" title={t('terminal.stop')} aria-label={t('terminal.stopTask')} data-testid="terminal-stop"
                 onClick={() => { void api().stopTerminal(task.id).catch(report) }}>
                 <Square size={12} />
               </button>
@@ -150,7 +152,7 @@ export function TerminalPanel({ thread, onClose, onToast }: { thread: ThreadData
         ))}
       </div>
       <pre className="term-output" ref={outputRef} data-testid="terminal-output">
-        {current ? (stripAnsi(current.output) || (current.running ? '（等待输出…）' : '（没有输出）')) : ''}
+        {current ? (stripAnsi(current.output) || (current.running ? t('terminal.waitingOutput') : t('terminal.noOutput'))) : ''}
       </pre>
     </PanelShell>
   )
