@@ -11,7 +11,7 @@ export interface MarketplaceEntry {
   /** 装好之后的名字：MCP 是 mcp.json 里的键，Skill 是 skills/ 下的目录名 */
   name: string
   /** MCP 的启动配置（kind 为 mcp 时有） */
-  mcp?: { command: string; args: string[] }
+  mcp?: { command: string; args?: string[]; env?: Record<string, string> }
   /** Skill 的 SKILL.md 全文（kind 为 skill 时有） */
   skill?: string
 }
@@ -124,14 +124,23 @@ export function marketplaceStatus(home: string = homedir()): MarketplaceItem[] {
   return MARKETPLACE.map((entry) => ({ id: entry.id, kind: entry.kind, name: entry.name, installed: isInstalled(entry, home) }))
 }
 
-export function installMarketplaceItem(id: string, home: string = homedir()): MarketplaceItem[] {
+/**
+ * mcpOverride：主进程传进来的内置服务端配置（如随应用打包的成本管家）。
+ * 有内置的就写内置的——清单里的 npx 写法只是没打包时的兜底，
+ * 而且 cost-butler-mcp 还没发到 npm，写 npx 等于装了个启动不了的配置。
+ */
+export function installMarketplaceItem(
+  id: string,
+  home: string = homedir(),
+  mcpOverride?: { command: string; args?: string[]; env?: Record<string, string> }
+): MarketplaceItem[] {
   const entry = entryOf(id)
   if (entry.kind === 'skill') {
     mkdirSync(skillDir(home, entry.name), { recursive: true })
     writeFileSync(join(skillDir(home, entry.name), 'SKILL.md'), entry.skill ?? '')
   } else {
     const config = readMcpConfig(home)
-    config.mcpServers = { ...config.mcpServers, [entry.name]: entry.mcp }
+    config.mcpServers = { ...config.mcpServers, [entry.name]: mcpOverride ?? entry.mcp }
     writeMcpConfig(home, config)
   }
   return marketplaceStatus(home)
