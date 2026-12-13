@@ -27,9 +27,9 @@ async function runSettings() {
       if (tab) await click(page, page.locator(`[data-testid="settings-tab-${tab}"]`))
     }
 
-    await step(ctx, '七个页签都能打开；Esc 关闭', async () => {
+    await step(ctx, '八个页签都能打开；Esc 关闭', async () => {
       await open()
-      for (const tab of ['model', 'project', 'worktree', 'appearance', 'plugins', 'sync', 'about']) {
+      for (const tab of ['model', 'project', 'worktree', 'appearance', 'plugins', 'sync', 'shortcuts', 'about']) {
         await click(page, page.locator(`[data-testid="settings-tab-${tab}"]`))
         await see(page, `settings-page-${tab}`)
       }
