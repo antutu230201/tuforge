@@ -2,6 +2,7 @@
 // 所有调用都走统一的 Result 协议：失败时在这里重新变成抛错，界面用起来就是普通的 await + catch。
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { Message } from '../agent/types'
+import type { ExtensionInfo } from '../agent/extensions'
 import type { SendOptions } from '../main/run-manager'
 import type {
   Automation, AutomationInput, ChatEvent, CostSummary, LegacyThread, RecentCommit, ReviewAllAction, ReviewDiff,
@@ -28,6 +29,10 @@ export const api = {
   revealPath: (path: string): Promise<boolean> => call('app:reveal', path),
   /** 导出文件：主进程弹保存对话框写文件，返回保存路径；取消返回空串 */
   exportFile: (filename: string, content: string): Promise<string> => call('app:export-file', filename, content),
+  /** 语音转写：录音 base64 发给主进程，主进程用当前服务商的接口转成文字（Key 不进界面层） */
+  transcribeVoice: (audioBase64: string, mimeType: string): Promise<string> => call('voice:transcribe', audioBase64, mimeType),
+  /** 当前工作区会加载的 Skills / MCP 清单 */
+  listExtensions: (): Promise<ExtensionInfo[]> => call('extensions:list'),
 
   // ── 对话 ──
   /** 所有线程（按最近更新排序）。不含消息内容，历史在打开时按需加载 */
