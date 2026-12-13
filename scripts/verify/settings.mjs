@@ -1,5 +1,5 @@
-// 设置页（五个页签）、新手引导、侧栏项目切换。
-import { mkdtempSync } from 'node:fs'
+// 设置页（七个页签）、新手引导、侧栏项目切换。
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import {
@@ -27,9 +27,9 @@ async function runSettings() {
       if (tab) await click(page, page.locator(`[data-testid="settings-tab-${tab}"]`))
     }
 
-    await step(ctx, '五个页签都能打开；Esc 关闭', async () => {
+    await step(ctx, '七个页签都能打开；Esc 关闭', async () => {
       await open()
-      for (const tab of ['model', 'project', 'worktree', 'appearance', 'about']) {
+      for (const tab of ['model', 'project', 'worktree', 'appearance', 'plugins', 'sync', 'about']) {
         await click(page, page.locator(`[data-testid="settings-tab-${tab}"]`))
         await see(page, `settings-page-${tab}`)
       }
@@ -150,11 +150,34 @@ async function runSettings() {
       await press(page, 'Escape')
     })
 
-    await step(ctx, '插件清单能看到成本管家；界面语言中英切换；语音转写模型可填', async () => {
-      await open('about')
+    await step(ctx, '插件市场：装卸 Skill 与成本管家、清单刷新；语言中英切换；语音模型可填', async () => {
+      await open('plugins')
+      await see(page, 'marketplace-list')
+      await until(page, () => document.querySelectorAll('.market-item').length === 4)
+      assert.equal(await page.locator('.market-item').count(), 4, '精选清单四项')
       await see(page, 'extensions-list')
       await page.locator('[data-testid="extension-item"]', { hasText: 'cost-butler' }).waitFor({ state: 'visible' })
-      await shot(page, 'settings-08-插件清单')
+      await shot(page, 'settings-08-插件市场')
+      // 装一个 Skill：文件落进隔离主目录，按钮变卸载，清单里出现
+      await click(page, page.locator('[data-testid="market-install-code-review"]'))
+      await see(page, 'market-uninstall-code-review')
+      const skillFile = join(ctx.home, '.tuforge', 'skills', 'code-review', 'SKILL.md')
+      assert.match(readFileSync(skillFile, 'utf8'), /代码审查/)
+      await page.locator('[data-testid="extension-item"]', { hasText: 'code-review' }).waitFor({ state: 'visible' })
+      await shot(page, 'settings-10-市场装好技能')
+      // 卸载：文件删掉，清单里消失
+      await click(page, page.locator('[data-testid="market-uninstall-code-review"]'))
+      await see(page, 'market-install-code-review')
+      assert.equal(existsSync(skillFile), false)
+      await until(page, () => ![...document.querySelectorAll('[data-testid="extension-item"]')].some((el) => el.textContent.includes('code-review')))
+      // 成本管家之前在"数据与关于"装过：市场里显示已安装，卸载再装回，mcp.json 跟着变
+      await click(page, page.locator('[data-testid="market-uninstall-cost-butler"]'))
+      await see(page, 'market-install-cost-butler')
+      assert.equal(readJson(ctx.home, join('.tuforge', 'mcp.json')).mcpServers['cost-butler'], undefined)
+      await click(page, page.locator('[data-testid="market-install-cost-butler"]'))
+      await see(page, 'market-uninstall-cost-butler')
+      assert.ok(readJson(ctx.home, join('.tuforge', 'mcp.json')).mcpServers['cost-butler'])
+      await page.locator('[data-testid="extension-item"]', { hasText: 'cost-butler' }).waitFor({ state: 'visible' })
       await click(page, page.locator('[data-testid="settings-tab-appearance"]'))
       await click(page, page.locator('[data-testid="language-en"]'))
       await until(page, () => document.querySelector('[data-testid="settings-tab-model"]')?.textContent?.includes('Model'))
@@ -170,6 +193,24 @@ async function runSettings() {
       await waitJson(ctx.dir, 'settings.json', (s) => s.voiceModel === 'whisper-large')
       await page.locator('[data-testid="settings-preset"]').selectOption('mock')
       await waitJson(ctx.dir, 'settings.json', (s) => s.preset === 'mock')
+      await press(page, 'Escape')
+    })
+
+    await step(ctx, '云端同步页：没填 Token 时推送/拉取禁用；Gist ID 可填可清（不真填 Token）', async () => {
+      await open('sync')
+      await see(page, 'sync-token')
+      assert.equal(await page.locator('[data-testid="sync-push"]').isDisabled(), true, '没 Token 不能推送')
+      assert.equal(await page.locator('[data-testid="sync-pull"]').isDisabled(), true, '没 Token 不能拉取')
+      assert.match(await page.locator('[data-testid="sync-status"]').innerText(), /先填 GitHub Token/)
+      assert.equal(await page.locator('[data-testid="sync-clear-token"]').count(), 0, '没 Token 时没有清除按钮')
+      const gist = page.locator('[data-testid="sync-gist-id"]')
+      await fill(page, gist, 'demo-gist-id')
+      await gist.blur()
+      await waitJson(ctx.dir, 'settings.json', (s) => s.gistId === 'demo-gist-id')
+      await shot(page, 'settings-11-云端同步')
+      await fill(page, gist, '')
+      await gist.blur()
+      await waitJson(ctx.dir, 'settings.json', (s) => !s.gistId)
       await press(page, 'Escape')
     })
 
