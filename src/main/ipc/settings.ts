@@ -1,7 +1,7 @@
 // 设置、工作区选择、版本之类的 IPC
 import { app, dialog, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Settings } from '../../shared/types'
@@ -144,6 +144,15 @@ export function registerSettingsIpc(ctx: AppContext): void {
     const name = basename(requireString(filename, '文件名')).replace(/[\\/:*?"<>|]/g, '_') || 'tuforge-任务.md'
     const text = requireString(content, '文件内容')
     if (text.length > 10 * 1024 * 1024) throw new Error('导出内容太大了')
+    // 自动化/无头环境兜底：设了导出目录就直写，不弹系统保存框
+    // （Windows 上保存框拦截不生效时自动化会卡死；渲染层改不了主进程环境变量）
+    const exportDir = process.env.TUFORGE_EXPORT_DIR
+    if (exportDir) {
+      await mkdir(exportDir, { recursive: true })
+      const target = join(exportDir, name)
+      await writeFile(target, text, 'utf8')
+      return target
+    }
     const win = ctx.getWindow()
     const options: Electron.SaveDialogOptions = {
       defaultPath: join(app.getPath('downloads'), name),
