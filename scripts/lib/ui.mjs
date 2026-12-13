@@ -114,20 +114,47 @@ export async function withFocus(ctx, run) {
  */
 export async function captureSaveDialog(app) {
   const dir = mkdtempSync(join(tmpdir(), 'tuforge-dl-'))
-  await app.evaluate(({ dialog }, folder) => {
+  const state = await app.evaluate(({ dialog }, folder) => {
+    const describe = () => {
+      let owner = dialog
+      while (owner && !Object.prototype.hasOwnProperty.call(owner, 'showSaveDialog')) owner = Object.getPrototypeOf(owner)
+      const descriptor = owner ? Object.getOwnPropertyDescriptor(owner, 'showSaveDialog') : null
+      return descriptor
+        ? { own: owner === dialog, writable: Boolean(descriptor.writable), configurable: Boolean(descriptor.configurable), hasGetter: Boolean(descriptor.get), hasSetter: Boolean(descriptor.set) }
+        : null
+    }
+    const capture = { folder, calls: [], before: describe(), after: null, installed: false, assignmentError: null, defineError: null }
     const stub = async (...args) => {
       const options = args.at(-1) ?? {}
-      const name = process.getBuiltinModule('node:path').basename(options.defaultPath ?? 'tuforge-任务.md')
-      return { canceled: false, filePath: process.getBuiltinModule('node:path').join(folder, name) }
+      const rawName = String(options.defaultPath ?? 'tuforge-任务.md')
+      const name = rawName.split(/[\\/]/).pop() || 'tuforge-任务.md'
+      const separator = folder.includes('\\') ? '\\' : '/'
+      const filePath = `${folder}${folder.endsWith(separator) ? '' : separator}${name}`
+      capture.calls.push({ at: new Date().toISOString(), defaultPath: options.defaultPath ?? null, filePath })
+      return { canceled: false, filePath }
     }
-    dialog.showSaveDialog = stub
+    try { dialog.showSaveDialog = stub } catch (err) { capture.assignmentError = String(err?.message ?? err) }
     // Windows 上直接赋值可能不生效（真对话框弹出来自动化就卡住）：没换上就强行定义
     if (dialog.showSaveDialog !== stub) {
-      Object.defineProperty(dialog, 'showSaveDialog', { value: stub, writable: true, configurable: true })
+      try {
+        Object.defineProperty(dialog, 'showSaveDialog', { value: stub, writable: true, configurable: true })
+      } catch (err) {
+        capture.defineError = String(err?.message ?? err)
+      }
     }
+    capture.after = describe()
+    capture.installed = dialog.showSaveDialog === stub
+    globalThis.__tuforgeSaveDialogCapture = capture
+    return capture
   }, dir)
+  log(`  保存对话框拦截：installed=${state.installed} before=${JSON.stringify(state.before)} after=${JSON.stringify(state.after)}${state.assignmentError ? ` assignmentError=${state.assignmentError}` : ''}${state.defineError ? ` defineError=${state.defineError}` : ''}`)
+  if (!state.installed) throw new Error(`保存对话框拦截没有装上：${JSON.stringify(state)}`)
   return dir
 }
+
+/** 读保存对话框拦截的调用记录；导出没落盘时靠它区分"没点到 / 没调用 / 写文件慢" */
+export const saveDialogCaptureState = (app) =>
+  app.evaluate(() => globalThis.__tuforgeSaveDialogCapture ?? null).catch((err) => ({ error: String(err?.message ?? err) }))
 
 /** 跑一个模块：启动应用 → 执行 → 查控制台报错 → 关闭 */
 export async function runSection(section, title, body, options = {}) {
@@ -309,6 +336,101 @@ export const waitStatus = (page, text, timeout = 60_000) => page.waitForFunction
 /** 等一个条件成立（在页面里判断） */
 export const until = (page, fn, arg, timeout = 10_000) => page.waitForFunction(fn, arg, { timeout })
 
+/** 当前审批卡的签名（没有审批就是 null）；用它区分"同一张卡还没处理"和"下一张卡已经来了" */
+export const approvalSignature = (page) => page.evaluate(() => {
+  const card = document.querySelector('.approval')
+  return card ? card.textContent.replace(/\s+/g, ' ').trim() : null
+}).catch(() => null)
+
+/** 轮询等审批卡出现；notSignature 给定时还要等它换成另一张卡 */
+export async function waitApproval(page, { notSignature = null, timeout = 30_000 } = {}) {
+  const deadline = Date.now() + timeout
+  let last = null
+  while (Date.now() < deadline) {
+    last = await approvalSignature(page)
+    if (last && last !== notSignature) return last
+    await page.waitForTimeout(75)
+  }
+  throw new Error(`等不到${notSignature ? '下一张' : ''}审批卡（最后看到：${last ?? '无'}）`)
+}
+
+/**
+ * 用快捷键处理当前审批卡（Enter 允许 / Esc 拒绝）。
+ * Windows 上偶发第一次按键没落到输入框、或审批状态还没同步：只要还是同一张卡，
+ * 就重新点回输入框再按（最多 maxPresses 次）。装一个 MutationObserver 盯着卡片，
+ * 只要它消失或换了内容就立刻停手，绝不把重试按键打到下一张卡上。
+ */
+export async function pressApprovalKey(page, key, { timeout = 15_000, maxPresses = 5 } = {}) {
+  const before = await waitApproval(page, { timeout })
+  await page.evaluate((expected) => {
+    window.__tuforgeApprovalWatch?.observer?.disconnect()
+    const watch = { changed: false, seen: [] }
+    const check = () => {
+      const card = document.querySelector('.approval')
+      const signature = card ? card.textContent.replace(/\s+/g, ' ').trim() : null
+      if (signature !== expected) {
+        watch.changed = true
+        if (watch.seen.at(-1) !== signature) watch.seen.push(signature)
+      }
+    }
+    watch.observer = new MutationObserver(check)
+    watch.observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+    window.__tuforgeApprovalWatch = watch
+  }, before)
+  const deadline = Date.now() + timeout
+  let presses = 0
+  let lastPressAt = 0
+  let state = null
+  try {
+    while (Date.now() < deadline) {
+      const snapshot = await page.evaluate(() => {
+        const card = document.querySelector('.approval')
+        const box = document.querySelector('[data-testid="composer-input"]')
+        return {
+          signature: card ? card.textContent.replace(/\s+/g, ' ').trim() : null,
+          changed: Boolean(window.__tuforgeApprovalWatch?.changed),
+          value: box?.value ?? null,
+          focused: Boolean(box && document.activeElement === box),
+          active: document.activeElement ? `${document.activeElement.tagName.toLowerCase()}.${String(document.activeElement.className).slice(0, 32)}` : '无'
+        }
+      })
+      state = snapshot
+      if (snapshot.changed || snapshot.signature !== before) {
+        log(`  快捷键审批 ${key}：按了 ${presses} 次，审批卡已${snapshot.signature ? '换成下一张' : '消失'}`)
+        return { before, after: snapshot.signature, presses }
+      }
+      // 输入框有字时 Enter/Esc 不是审批快捷键：等它清空（排队发出）再按，不抢跑
+      if (!snapshot.value && presses < maxPresses && Date.now() - lastPressAt >= 700) {
+        if (!snapshot.focused) await click(page, input(page)).catch(() => {})
+        // 点回输入框的间隙里卡片可能已经换了：再确认一次还是同一张、输入框还是空的
+        const recheck = await page.evaluate(() => {
+          const card = document.querySelector('.approval')
+          const box = document.querySelector('[data-testid="composer-input"]')
+          return {
+            signature: card ? card.textContent.replace(/\s+/g, ' ').trim() : null,
+            changed: Boolean(window.__tuforgeApprovalWatch?.changed),
+            value: box?.value ?? null,
+            focused: Boolean(box && document.activeElement === box)
+          }
+        })
+        if (recheck.changed || recheck.signature !== before) continue
+        if (!recheck.value && recheck.focused) {
+          await press(page, key)
+          presses++
+          lastPressAt = Date.now()
+        }
+      }
+      await page.waitForTimeout(75)
+    }
+    throw new Error(`快捷键 ${key} 按了 ${presses} 次，同一张审批卡还在（输入框=${JSON.stringify(state?.value)} 焦点=${state?.active} 卡片=${before.slice(0, 80)}）`)
+  } finally {
+    await page.evaluate(() => {
+      window.__tuforgeApprovalWatch?.observer?.disconnect()
+      delete window.__tuforgeApprovalWatch
+    }).catch(() => {})
+  }
+}
+
 // ───────────── 常用操作 ─────────────
 /** 发一条消息：等到运行中，再等到结束 */
 export async function send(page, text, { key = 'Enter', done = '已完成', timeout = 60_000 } = {}) {
@@ -325,9 +447,22 @@ export async function approveAll(page, button = '允许', timeout = 60_000) {
   const deadline = Date.now() + timeout
   while (Date.now() < deadline) {
     if (await idle(page)) break
-    const approval = page.locator('.approval')
-    if (await approval.count()) await click(page, page.locator('.approval .btn', { hasText: button }).first())
-    await page.waitForTimeout(120)
+    const signature = await approvalSignature(page)
+    if (signature) {
+      // 同一张卡点一次就等它消失/换卡；超时还没变才重点，避免连点打到下一张卡
+      for (let attempt = 0; attempt < 4 && Date.now() < deadline; attempt++) {
+        await click(page, page.locator('.approval .btn', { hasText: button }).first()).catch(() => {})
+        const waitUntil = Math.min(deadline, Date.now() + 3000)
+        while (Date.now() < waitUntil) {
+          if ((await idle(page)) || (await approvalSignature(page)) !== signature) break
+          await page.waitForTimeout(75)
+        }
+        if ((await idle(page)) || (await approvalSignature(page)) !== signature) break
+        log(`  审批按钮「${button}」点了没反应，重试（第 ${attempt + 2} 次）`)
+      }
+    } else {
+      await page.waitForTimeout(100)
+    }
   }
   if (!(await idle(page))) throw new Error('等不到这一轮结束')
   await waitStatus(page, '已完成')
@@ -352,10 +487,16 @@ export async function approveEverything(page) {
 export async function setPermission(page, mode) {
   const button = page.locator('[data-testid="permission-mode"]')
   const wanted = mode === 'ask' ? '逐个审批' : '自动执行'
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     if ((await button.innerText()).includes(wanted)) return
     await click(page, button)
-    await page.waitForTimeout(150)
+    // 等按钮文字真的变成目标模式再判断，不靠固定 sleep 猜渲染时序
+    const changed = await page.waitForFunction(
+      (text) => (document.querySelector('[data-testid="permission-mode"]')?.textContent ?? '').includes(text),
+      wanted,
+      { timeout: 2000 }
+    ).then(() => true).catch(() => false)
+    if (changed) return
   }
   throw new Error(`权限模式切不到"${wanted}"`)
 }
