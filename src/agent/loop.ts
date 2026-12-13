@@ -42,7 +42,7 @@ export async function runAgent(
     if (compacted.compacted) {
       messages = compacted.messages
       sync()
-      onEvent({ type: 'compacted', before: compacted.before, after: compacted.after })
+      onEvent({ type: 'compacted', before: compacted.before, after: compacted.after, kept: compacted.kept, summarized: compacted.summarized, truncated: compacted.truncated, summary: compacted.summary })
     }
 
     let reply: Message
@@ -119,6 +119,6 @@ export type AgentEvent =
   | { type: 'approval-request'; call: ToolCall }
   | { type: 'tool-start'; call: ToolCall }
   | { type: 'tool-end'; id: string; name: string; ok: boolean; content: string }
-  | { type: 'compacted'; before: number; after: number }
+  | { type: 'compacted'; before: number; after: number; kept: number; summarized: number; truncated: number; summary?: string }
   | { type: 'done' }
   | { type: 'max-steps' }
