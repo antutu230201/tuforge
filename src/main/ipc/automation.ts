@@ -6,6 +6,7 @@ import type { AutomationInput, CostSummary } from '../../shared/types'
 import { DAY_MS, budgetStatus, discountWindow, startOfDay, summarize } from '../../../packages/cost-mcp/src/core'
 import { loadLedger } from '../../../packages/cost-mcp/src/store'
 import type { AppContext } from '../context'
+import { costButlerConfig } from '../mcp-local'
 import { writeFileAtomic } from '../store'
 import { handle, requireString, trustMainWindow } from './util'
 
@@ -69,7 +70,8 @@ export function registerAutomationIpc(ctx: AppContext): void {
     }
     const servers = config.mcpServers ?? {}
     const added = !servers[MCP_NAME]
-    servers[MCP_NAME] = { command: 'npx', args: ['-y', MCP_PACKAGE] }
+    // 优先写内置的那一份（本地文件 + Electron node 模式）：不再每次冷启动去 npm 拉包
+    servers[MCP_NAME] = costButlerConfig() ?? { command: 'npx', args: ['-y', MCP_PACKAGE] }
     config.mcpServers = servers
     writeFileAtomic(file, JSON.stringify(config, null, 2))
     return { added, file }

@@ -14,6 +14,7 @@ import { MockProvider, MOCK_ID } from '../agent/providers/mock'
 import { OpenAICompatProvider } from '../agent/providers/openai-compat'
 import { createTools } from '../agent/tools'
 import type { Message, ModelProvider, Tool, ToolCall, Usage } from '../agent/types'
+import { builtinMcpOverrides } from './mcp-local'
 import { createWorktree, slugify } from '../agent/worktree'
 import { recordUsage } from '../../packages/cost-mcp/src/core'
 import { defaultLedgerFile, loadLedger, saveLedger } from '../../packages/cost-mcp/src/store'
@@ -40,7 +41,7 @@ const MCP_WAIT_MS = 800
 
 async function waitMcpTools(workspace: string): Promise<Tool[]> {
   return Promise.race([
-    loadMcpTools(workspace).catch(() => [] as Tool[]),
+    loadMcpTools(workspace, builtinMcpOverrides()).catch(() => [] as Tool[]),
     new Promise<Tool[]>((resolve) => setTimeout(() => resolve([]), MCP_WAIT_MS))
   ])
 }

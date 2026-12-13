@@ -5,6 +5,11 @@ directories:
 files:
   - out/**
   - package.json
+  # 内置的成本管家 MCP（esbuild 打成的单文件，运行时不再走 npx/网络）
+  - packages/cost-mcp/dist/cost-butler.bundle.mjs
+asarUnpack:
+  # 子进程要用真实文件路径启动它，不能留在 asar 里
+  - packages/cost-mcp/dist/cost-butler.bundle.mjs
 win:
   target: nsis
 mac:

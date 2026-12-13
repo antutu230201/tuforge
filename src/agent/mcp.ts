@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import type { Tool } from './types'
 
-interface McpServerConfig { command: string; args?: string[]; env?: Record<string, string> }
+export interface McpServerConfig { command: string; args?: string[]; env?: Record<string, string> }
 
 /** 已连接的服务器：按 工作区+名称+配置 缓存复用，避免每发一条消息就拉起一批新进程 */
 const connected = new Map<string, Promise<Tool[]>>()
@@ -22,7 +22,7 @@ const CONNECT_TIMEOUT = 6000
 const RETRY_AFTER = 5 * 60_000
 const failedAt = new Map<string, number>()
 
-export async function loadMcpTools(workspace: string): Promise<Tool[]> {
+export async function loadMcpTools(workspace: string, overrides: Record<string, McpServerConfig> = {}): Promise<Tool[]> {
   const files = [join(homedir(), '.tuforge', 'mcp.json'), join(workspace, '.tuforge', 'mcp.json')]
   const servers: Record<string, McpServerConfig> = {}
   for (const f of files) {
@@ -30,6 +30,8 @@ export async function loadMcpTools(workspace: string): Promise<Tool[]> {
       if (existsSync(f)) Object.assign(servers, (JSON.parse(readFileSync(f, 'utf8')) as { mcpServers?: Record<string, McpServerConfig> }).mcpServers ?? {})
     } catch { /* 配置损坏跳过 */ }
   }
+  // 内置服务端优先：随应用发布的 MCP 直接指向本地文件，不再经 npx 走网络
+  Object.assign(servers, overrides)
   const tools: Tool[] = []
   for (const [name, cfg] of Object.entries(servers)) {
     const key = `${resolve(workspace)}\n${name}\n${JSON.stringify(cfg)}`

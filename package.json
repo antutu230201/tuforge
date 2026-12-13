@@ -30,8 +30,8 @@
   "main": "out/main/index.js",
   "name": "tuforge",
   "scripts": {
-    "build": "electron-vite build",
-    "build:cost-mcp": "tsc -p packages/cost-mcp/tsconfig.json",
+    "build": "npm run build:cost-mcp && electron-vite build",
+    "build:cost-mcp": "tsc -p packages/cost-mcp/tsconfig.json && esbuild packages/cost-mcp/dist/cli.js --bundle --platform=node --format=esm --outfile=packages/cost-mcp/dist/cost-butler.bundle.mjs --log-level=warning",
     "demo": "npm run build && node scripts/demo.mjs",
     "dev": "electron-vite dev",
     "preview": "electron-vite preview",
