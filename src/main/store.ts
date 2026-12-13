@@ -70,6 +70,10 @@ export interface SessionMeta {
   worktree?: WorktreeInfo
   /** 最近一次运行的状态，重启后据此恢复侧栏状态点 */
   state?: ThreadState
+  /** 这个线程用的模型名（并行派发时各线程不同） */
+  model?: string
+  /** 并行派发组 id */
+  parallelGroupId?: string
 }
 
 export interface StoredSession {

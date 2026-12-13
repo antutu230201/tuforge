@@ -41,6 +41,10 @@ export interface SendOptions {
   isolation?: IsolationMode
   /** 线程标题，用来给工作树分支起个看得懂的名字 */
   title?: string
+  /** 只换模型名（并行派发：同一 Key/接口，多个模型各跑一个线程） */
+  model?: string
+  /** 并行派发组 id */
+  parallelGroupId?: string
 }
 
 export interface RunManagerDeps {
@@ -140,7 +144,9 @@ export class RunManager {
       worktree: meta.worktree,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
-      running: this.runs.has(sessionId)
+      running: this.runs.has(sessionId),
+      model: meta.model,
+      parallelGroupId: meta.parallelGroupId
     }
   }
 
@@ -215,7 +221,9 @@ export class RunManager {
   private async start(sessionId: string, content: Message['content'], options: SendOptions): Promise<void> {
     if (!sessionId) throw new Error('缺少线程 ID')
     if (this.runs.has(sessionId)) throw new Error('这个线程正在运行中，等它结束或者先停止')
-    const settings = this.deps.settings()
+    const baseSettings = this.deps.settings()
+    // 并行派发只换模型名，其余（Key、接口、权限）沿用当前设置
+    const settings = options.model ? { ...baseSettings, model: options.model } : baseSettings
     const store = this.deps.store
     const mock = settings.preset === MOCK_ID
     if (!mock && !settings.apiKey) throw new Error('请先在设置里填 API Key')
@@ -234,6 +242,9 @@ export class RunManager {
     const existingTitle = store.entry(sessionId)?.title
     const title = existingTitle || (options.title?.trim() || titleFromMessage(textOf(content))).slice(0, MAX_TITLE)
     if (!existingTitle) store.update(sessionId, { title })
+    if (options.model || options.parallelGroupId) {
+      store.update(sessionId, { meta: { model: options.model ?? meta.model, parallelGroupId: options.parallelGroupId ?? meta.parallelGroupId } })
+    }
 
     if (isolation === 'worktree') {
       const fresh = !meta.worktree
@@ -422,7 +433,7 @@ export class RunManager {
         emit({ sessionId, type: 'tool-end', id: event.id, name: event.name, ok: event.ok, content: event.content })
         break
       case 'compacted':
-        emit({ sessionId, type: 'compacted', before: event.before, after: event.after })
+        emit({ sessionId, type: 'compacted', before: event.before, after: event.after, kept: event.kept, summarized: event.summarized, truncated: event.truncated, summary: event.summary })
         break
       case 'done':
         setOutcome('done')
