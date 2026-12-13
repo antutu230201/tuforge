@@ -74,3 +74,11 @@ test('mcp.json 坏了：安装报错且不覆盖原文件；未知 id 直接拒�
   assert.throws(() => installMarketplaceItem('../../etc/passwd', home), /没有这个插件/)
   assert.throws(() => uninstallMarketplaceItem('nope', home), /没有这个插件/)
 })
+
+test('装 MCP 有内置配置时写内置的（含 env），不写清单里的 npx 兜底', () => {
+  const home = tempDir('tuforge-home-')
+  const builtin = { command: '/path/to/TuForge', args: ['/path/to/cost-butler.bundle.mjs'], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  installMarketplaceItem('cost-butler', home, builtin)
+  const config = JSON.parse(readFileSync(join(home, '.tuforge', 'mcp.json'), 'utf8'))
+  assert.deepEqual(config.mcpServers['cost-butler'], builtin)
+})
