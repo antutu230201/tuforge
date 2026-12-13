@@ -3,7 +3,7 @@
 // 每个模块都在全新的隔离环境里启动应用（见 lib/harness.mjs），互相不影响。
 import { finish, log } from './lib/ui.mjs'
 
-const SECTIONS = ['chat', 'history', 'settings', 'panels', 'automations', 'review', 'worktree']
+const SECTIONS = ['chat', 'history', 'settings', 'panels', 'automations', 'review', 'worktree', 'parallel']
 const names = process.argv.slice(2).filter((name) => SECTIONS.includes(name))
 const wanted = names.length ? names : SECTIONS
 
