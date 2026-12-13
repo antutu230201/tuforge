@@ -31,8 +31,29 @@ export const PRESETS: Record<string, Omit<ProviderConfig, 'apiKey'>> = {
   }
 }
 
-/** 服务商明确表示不认识 reasoning_effort 时，响应体里常见的措辞 */
-const EFFORT_REJECTED = /reasoning_effort|unknown\s+(parameter|field|property|argument)|unsupported\s+(parameter|field|property)|extra\s+fields|not\s+supported|unrecognized/i
+/**
+ * 把界面的低/中/高三档翻译成各服务商认的参数（2026-12-13 查官方文档，未用真实 Key 验证）：
+ * - DeepSeek 官方：reasoning_effort 只认 low/high/max（medium 会被映射成 high），思考开关是 thinking.type。
+ * - 百炼：DeepSeek 系列同样 low/high/max，另需 enable_thinking 打开思考；Qwen 等预算型模型可能不认，
+ *   被拒时走下面的去掉参数重试。
+ * - 讯飞星辰 Spark：reasoning_effort low/medium/high，思考开关 thinking.type。
+ * - TokenRhythm / OpenCode Go / 自定义：OpenAI 兼容的 reasoning_effort 原样发送。
+ */
+export function effortParams(providerId: string, effort: ReasoningEffort): Record<string, unknown> {
+  if (providerId === 'deepseek') {
+    return { reasoning_effort: effort === 'low' ? 'low' : effort === 'medium' ? 'high' : 'max', thinking: { type: 'enabled' } }
+  }
+  if (providerId === 'bailian') {
+    return { enable_thinking: true, reasoning_effort: effort === 'low' ? 'low' : effort === 'medium' ? 'high' : 'max' }
+  }
+  if (providerId === 'xfyun') {
+    return { reasoning_effort: effort, thinking: { type: 'enabled' } }
+  }
+  return { reasoning_effort: effort }
+}
+
+/** 服务商明确表示不认识推理强度参数时，响应体里常见的措辞 */
+const EFFORT_REJECTED = /reasoning_effort|enable_thinking|thinking|unknown\s+(parameter|field|property|argument)|unsupported\s+(parameter|field|property)|extra\s+fields|not\s+supported|unrecognized/i
 
 export class OpenAICompatProvider implements ModelProvider {
   id: string
@@ -63,7 +84,7 @@ export class OpenAICompatProvider implements ModelProvider {
       tool_choice: 'auto',
       stream: Boolean(onToken),
       stream_options: onToken ? { include_usage: true } : undefined,
-      ...(withEffort && this.config.reasoningEffort ? { reasoning_effort: this.config.reasoningEffort } : {})
+      ...(withEffort && this.config.reasoningEffort ? effortParams(this.config.id, this.config.reasoningEffort) : {})
     })
 
     const sendEffort = Boolean(this.config.reasoningEffort) && !this.effortRejected
