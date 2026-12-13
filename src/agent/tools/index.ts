@@ -19,6 +19,26 @@ export interface ToolOptions {
   openPreview?: (url: string) => void
 }
 
+/**
+ * 新建 JS 文件时检查模块风格对不对得上，给模型一句能自纠的提示。
+ * 背景：评估题 create-file 多个模型挂在这里——没有 package.json 的目录里写 ESM export，
+ * Node 按 CommonJS 加载直接报错，模型却以为写完了。
+ */
+export function moduleStyleHint(path: string, content: string, packageType: string | undefined): string {
+  const usesEsm = /^\s*export\s+(default|const|let|var|function|class|\{)/m.test(content)
+  const usesCjs = /module\.exports|exports\.[A-Za-z_$]/.test(content)
+  if (path.endsWith('.mjs') && usesCjs) return '\n提醒：.mjs 是 ESM 文件，module.exports 在这里不能用，改用 export。'
+  if (path.endsWith('.cjs') && usesEsm) return '\n提醒：.cjs 是 CommonJS 文件，export 语法不能用，改用 module.exports。'
+  if (path.endsWith('.js') && usesEsm && packageType !== 'module') {
+    return '\n提醒：这个目录的 package.json 没写 "type": "module"（或没有 package.json），.js 会按 CommonJS 加载，' +
+      'export 语法会报错。改用 module.exports 导出，或者先确认项目就是 ESM 再改 package.json。改完用 node -e "require(\'./文件\')" 验证能加载。'
+  }
+  if (path.endsWith('.js') && usesCjs && packageType === 'module') {
+    return '\n提醒：这个项目的 package.json 写了 "type": "module"，.js 按 ESM 加载，module.exports 不能用，改用 export。'
+  }
+  return ''
+}
+
 function truncate(text: string): string {
   return text.length > MAX_OUTPUT
     ? text.slice(0, MAX_OUTPUT) + `\n…[已截断，共 ${text.length} 字符]`
@@ -204,7 +224,11 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         await checkpoint(checkpointDir, workspace, abs)
         await mkdir(dirname(abs), { recursive: true })
         await writeFile(abs, content, 'utf8')
-        return `已写入 ${args.path}（${content.length} 字符）`
+        let packageType: string | undefined
+        try {
+          packageType = (JSON.parse(await readFile(join(workspace, 'package.json'), 'utf8')) as { type?: string }).type
+        } catch { /* 没有 package.json */ }
+        return `已写入 ${args.path}（${content.length} 字符）${moduleStyleHint(String(args.path), content, packageType)}`
       }
     },
     {
