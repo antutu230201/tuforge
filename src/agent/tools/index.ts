@@ -1,16 +1,50 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { join, resolve, relative, sep } from 'node:path'
+import type { Dirent } from 'node:fs'
+import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path'
 import type { Tool } from '../types'
+import { isLocalUrl } from '../../shared/local-url'
+import { killTree, spawnShell } from '../background'
+import type { BackgroundTasks } from '../background'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '__pycache__'])
+// 遍历时要跳过的目录：除了构建产物，还要挡住系统目录和回收站。
+// 工作区设成盘符根目录时（D:\），这些目录排在前面，grep 会一路读 dll、.pak 和回收站里的旧文件，
+// 一次探索就能把 2000 个文件的额度耗光，还返回一堆二进制乱码。
+const IGNORED_DIRS = new Set([
+  'node_modules', '.git', 'out', 'dist', '.next', '__pycache__', '.tuforge-checkpoints',
+  '$RECYCLE.BIN', 'System Volume Information', 'Recovery',
+  'Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'AppData',
+  'venv', '.venv', '.cache', 'vendor', 'target'
+])
 
-function truncate(text: string): string {
-  return text.length > MAX_OUTPUT
-    ? text.slice(0, MAX_OUTPUT) + `\n…[已截断，共 ${text.length} 字符]`
-    : text
+export interface ToolOptions {
+  /** 检查点备份目录；不传则放在工作区内的 .tuforge-checkpoints */
+  checkpointDir?: string
+  /** 后台任务管理器；提供后 run_command 支持 background 模式 */
+  background?: BackgroundTasks
+  /** 在内置浏览器里打开地址；不提供则 open_preview 提示不可用 */
+  openPreview?: (url: string) => void
+}
+
+/**
+ * 新建 JS 文件时检查模块风格对不对得上，给模型一句能自纠的提示。
+ * 背景：评估题 create-file 多个模型挂在这里——没有 package.json 的目录里写 ESM export，
+ * Node 按 CommonJS 加载直接报错，模型却以为写完了。
+ */
+export function moduleStyleHint(path: string, content: string, packageType: string | undefined): string {
+  const usesEsm = /^\s*export\s+(default|const|let|var|function|class|\{)/m.test(content)
+  const usesCjs = /module\.exports|exports\.[A-Za-z_$]/.test(content)
+  if (path.endsWith('.mjs') && usesCjs) return '\n提醒：.mjs 是 ESM 文件，module.exports 在这里不能用，改用 export。'
+  if (path.endsWith('.cjs') && usesEsm) return '\n提醒：.cjs 是 CommonJS 文件，export 语法不能用，改用 module.exports。'
+  if (path.endsWith('.js') && usesEsm && packageType !== 'module') {
+    return '\n提醒：这个目录的 package.json 没写 "type": "module"（或没有 package.json），.js 会按 CommonJS 加载，' +
+      'export 语法会报错。改用 module.exports 导出，或者先确认项目就是 ESM 再改 package.json。改完用 node -e "require(\'./文件\')" 验证能加载。'
+  }
+  if (path.endsWith('.js') && usesCjs && packageType === 'module') {
+    return '\n提醒：这个项目的 package.json 写了 "type": "module"，.js 按 ESM 加载，module.exports 不能用，改用 export。'
+  }
+  return ''
 }
 
 /**
@@ -44,11 +78,18 @@ export function checkDangerousCommand(command: string): string | null {
   return null
 }
 
+function truncate(text: string): string {
+  return text.length > MAX_OUTPUT
+    ? text.slice(0, MAX_OUTPUT) + `\n…[已截断，共 ${text.length} 字符]`
+    : text
+}
+
 /** 路径沙箱：所有文件操作必须落在工作区内，防止 agent 读写系统文件 */
 export function resolveInWorkspace(workspace: string, target: string): string {
   const abs = resolve(workspace, target)
   const rel = relative(resolve(workspace), abs)
-  if (rel.startsWith('..' + sep) || rel === '..') {
+  // Windows 上跨盘符时 relative() 返回绝对路径而不是 .. 开头，必须单独拦截
+  if (rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) {
     throw new Error(`路径越界，禁止访问工作区外文件: ${target}`)
   }
   return abs
@@ -56,7 +97,12 @@ export function resolveInWorkspace(workspace: string, target: string): string {
 
 async function walk(dir: string, base: string, out: string[], limit: number): Promise<void> {
   if (out.length >= limit) return
-  const entries = await readdir(dir, { withFileTypes: true })
+  let entries: Dirent[]
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch {
+    return // 无权限或已删除的目录，跳过
+  }
   for (const e of entries) {
     if (out.length >= limit) return
     if (e.isDirectory()) {
@@ -67,24 +113,47 @@ async function walk(dir: string, base: string, out: string[], limit: number): Pr
   }
 }
 
-function git(workspace: string, args: string[]): Promise<string> {
-  return new Promise((resolvePromise) => {
+async function git(workspace: string, args: string[]): Promise<string> {
+  return new Promise((resolvePromise, reject) => {
     execFile('git', args, { cwd: workspace, timeout: 30_000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
-      resolvePromise(err ? `git 失败: ${stderr || err.message}` : truncate(stdout) || '(无改动)')
+      if (err) reject(new Error(`git 失败: ${stderr || err.message}`))
+      else resolvePromise(truncate(stdout) || '(无改动)')
     })
   })
 }
 
-async function checkpoint(workspace: string, abs: string): Promise<void> {
+async function checkpoint(dir: string, workspace: string, abs: string): Promise<void> {
   try {
     const rel = relative(resolve(workspace), abs)
-    const dest = join(workspace, '.tuforge-checkpoints', new Date().toISOString().replace(/[:.]/g, '-'), rel)
+    const dest = join(dir, new Date().toISOString().replace(/[:.]/g, '-'), rel)
     await mkdir(dirname(dest), { recursive: true })
     await copyFile(abs, dest)
   } catch { /* 新文件无备份 */ }
 }
 
-export function createTools(workspace: string): Tool[] {
+/**
+ * 精确替换一段文本。replacement 用函数形式，避免 new_text 里的 $& $$ $` 被当成替换模式。
+ * 文件是 CRLF 时，把模型给的 LF 换行对齐成 CRLF 再匹配。
+ */
+export function applyEdit(content: string, oldText: string, newText: string): string {
+  const find = (needle: string): number => content.indexOf(needle)
+  const count = (needle: string): number => content.split(needle).length - 1
+  let needle = oldText
+  if (find(needle) < 0 && content.includes('\r\n')) {
+    const crlf = oldText.replace(/\r?\n/g, '\r\n')
+    if (find(crlf) >= 0) {
+      needle = crlf
+      newText = newText.replace(/\r?\n/g, '\r\n')
+    }
+  }
+  const hits = count(needle)
+  if (hits === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
+  if (hits > 1) throw new Error(`old_text 出现 ${hits} 次不唯一，请提供更多上下文`)
+  return content.replace(needle, () => newText)
+}
+
+export function createTools(workspace: string, options: ToolOptions = {}): Tool[] {
+  const checkpointDir = options.checkpointDir ?? join(workspace, '.tuforge-checkpoints')
   return [
     {
       name: 'update_plan',
@@ -152,7 +221,10 @@ export function createTools(workspace: string): Tool[] {
           if (hits.length >= 100) break
           if (args.glob && !f.endsWith(String(args.glob).replace('*', ''))) continue
           try {
-            const lines = (await readFile(join(workspace, f), 'utf8')).split('\n')
+            // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
+            const buf = await readFile(join(workspace, f))
+            if (buf.includes(0)) continue
+            const lines = buf.toString('utf8').split('\n')
             lines.forEach((l, i) => {
               if (pattern.test(l) && hits.length < 100) hits.push(`${f}:${i + 1}: ${l.trim()}`)
             })
@@ -173,12 +245,9 @@ export function createTools(workspace: string): Tool[] {
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
         const content = await readFile(abs, 'utf8')
-        const oldText = String(args.old_text)
-        const count = content.split(oldText).length - 1
-        if (count === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
-        if (count > 1) throw new Error(`old_text 出现 ${count} 次不唯一，请提供更多上下文`)
-        await checkpoint(workspace, abs)
-        await writeFile(abs, content.replace(oldText, String(args.new_text)), 'utf8')
+        const next = applyEdit(content, String(args.old_text), String(args.new_text))
+        await checkpoint(checkpointDir, workspace, abs)
+        await writeFile(abs, next, 'utf8')
         return `已编辑 ${args.path}`
       }
     },
@@ -193,10 +262,15 @@ export function createTools(workspace: string): Tool[] {
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
-        await checkpoint(workspace, abs)
-        await mkdir(dirname(abs), { recursive: true }) // 新建嵌套路径时自动建父目录
-        await writeFile(abs, String(args.content), 'utf8')
-        return `已写入 ${args.path}（${String(args.content).length} 字符）`
+        const content = String(args.content)
+        await checkpoint(checkpointDir, workspace, abs)
+        await mkdir(dirname(abs), { recursive: true })
+        await writeFile(abs, content, 'utf8')
+        let packageType: string | undefined
+        try {
+          packageType = (JSON.parse(await readFile(join(workspace, 'package.json'), 'utf8')) as { type?: string }).type
+        } catch { /* 没有 package.json */ }
+        return `已写入 ${args.path}（${content.length} 字符）${moduleStyleHint(String(args.path), content, packageType)}`
       }
     },
     {
@@ -216,30 +290,109 @@ export function createTools(workspace: string): Tool[] {
     },
     {
       name: 'run_command',
-      description: '在工作区执行命令（如跑测试、构建）。有超时、输出截断和危险命令拦截（rm -rf /、curl|sh、git 强推、读 .env/.ssh 等直接拒绝）。',
+      description:
+        '在工作区执行命令（如跑测试、构建）。有超时、输出截断和危险命令拦截' +
+        '（rm -rf /、curl|sh、git 强推、读 .env/.ssh 等即使自动批准也直接拒绝）。' +
+        '开发服务器、watch 这类不会自己退出的命令必须设 background=true，在后台启动后用 read_output 读输出。',
       parameters: {
         type: 'object',
-        properties: { command: { type: 'string' }, timeout_ms: { type: 'number' } },
+        properties: {
+          command: { type: 'string' },
+          timeout_ms: { type: 'number' },
+          background: { type: 'boolean', description: 'true 则后台启动并立即返回任务号' }
+        },
         required: ['command']
       },
       requiresApproval: true,
-      execute: async (args) => {
-        const danger = checkDangerousCommand(String(args.command))
+      execute: async (args, signal) => {
+        const command = String(args.command)
+        // 前台和后台都拦：后台启动同样是真执行，不能绕过这一层
+        const danger = checkDangerousCommand(command)
         if (danger) {
           throw new Error(`危险命令已拦截：${danger}。请改用更安全的写法；确需执行请让用户在终端手动运行。`)
         }
+        if (args.background) {
+          if (!options.background) throw new Error('当前环境不支持后台任务，请去掉 background 参数')
+          const task = options.background.start(command, workspace)
+          return `已在后台启动（任务 ${task.id}）：${command}\n用 read_output 读取输出，用 stop_task 结束它。`
+        }
         const timeout = Math.min(Number(args.timeout_ms ?? 60_000), 300_000)
-        return new Promise((resolvePromise) => {
-          execFile(
-            process.platform === 'win32' ? 'cmd.exe' : '/bin/sh',
-            process.platform === 'win32' ? ['/c', String(args.command)] : ['-c', String(args.command)],
-            { cwd: workspace, timeout, maxBuffer: 10 * 1024 * 1024 },
-            (err, stdout, stderr) => {
-              const out = truncate([stdout, stderr].filter(Boolean).join('\n'))
-              resolvePromise(err ? `退出码非零。输出:\n${out}` : out || '(无输出，执行成功)')
-            }
-          )
+        return new Promise((resolvePromise, reject) => {
+          let timedOut = false
+          // 必须用 spawnShell 而不是 exec：exec 起的 shell 不是进程组组长，
+          // POSIX 下 killTree 的 process.kill(-pid) 会失败、只能杀掉 shell 本身，
+          // 它启动的 node 等子进程变孤儿还占着输出管道，回调要等子进程自己跑完才触发。
+          // spawnShell 在 POSIX 下 detached 成独立进程组，整组能一起结束。
+          const child = spawnShell(command, { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'] })
+          const MAX_BUFFER = 10 * 1024 * 1024
+          let stdout = ''
+          let stderr = ''
+          child.stdout.on('data', (chunk: Buffer) => { if (stdout.length < MAX_BUFFER) stdout += chunk.toString('utf8') })
+          child.stderr.on('data', (chunk: Buffer) => { if (stderr.length < MAX_BUFFER) stderr += chunk.toString('utf8') })
+          // 超时和停止都连同子进程树一起结束：只杀 shell 的话，它启动的 node 等进程会变成孤儿继续占着端口
+          const onKill = (): void => killTree(child.pid)
+          const timer = setTimeout(() => {
+            timedOut = true
+            onKill()
+          }, timeout)
+          const onAbort = (): void => onKill()
+          signal?.addEventListener('abort', onAbort, { once: true })
+          if (signal?.aborted) onKill()
+          child.on('error', (err) => {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
+            reject(new Error(`命令启动失败：${err.message}`))
+          })
+          child.on('close', (code) => {
+            clearTimeout(timer)
+            signal?.removeEventListener('abort', onAbort)
+            const out = truncate([stdout, stderr].filter(Boolean).join('\n'))
+            if (signal?.aborted) reject(new Error(`命令已被用户停止。输出:\n${out || '(没有输出)'}`))
+            else if (timedOut) reject(new Error(`命令超时被终止（上限 ${Math.round(timeout / 1000)} 秒）。输出:\n${out || '(没有输出)'}`))
+            else if (code === 0) resolvePromise(out || '(无输出，执行成功)')
+            else reject(new Error(`退出码非零（${code ?? '未知'}）。${out ? `输出:\n${out}` : '命令没有任何输出。'}`))
+          })
         })
+      }
+    },
+    {
+      name: 'read_output',
+      description: '读取后台任务自上次读取以来的新输出（如开发服务器的日志）。',
+      parameters: {
+        type: 'object',
+        properties: { task_id: { type: 'number' }, wait_ms: { type: 'number', description: '没有新输出时最多等多久，默认 2000' } },
+        required: ['task_id']
+      },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.background) throw new Error('当前环境不支持后台任务')
+        const out = await options.background.read(Number(args.task_id), Number(args.wait_ms ?? 2000))
+        if (!out) throw new Error('后台任务不存在')
+        const body = out.output || '(暂无新输出)'
+        return out.running ? `${body}\n[任务仍在运行]` : `${body}\n[任务已结束，退出码 ${out.exitCode}]`
+      }
+    },
+    {
+      name: 'stop_task',
+      description: '结束后台任务（如开发服务器）。',
+      parameters: { type: 'object', properties: { task_id: { type: 'number' } }, required: ['task_id'] },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.background) throw new Error('当前环境不支持后台任务')
+        return (await options.background.stop(Number(args.task_id))) ? `已结束后台任务 ${args.task_id}` : '后台任务不存在或已结束'
+      }
+    },
+    {
+      name: 'open_preview',
+      description: '在应用的内置浏览器面板里打开地址，用来预览本地开发服务器。只接受 localhost / 127.0.0.1 地址。',
+      parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+      requiresApproval: false,
+      execute: async (args) => {
+        if (!options.openPreview) return '当前环境没有内置浏览器面板'
+        const url = String(args.url)
+        if (!isLocalUrl(url)) throw new Error('只能预览本机地址（localhost / 127.0.0.1）')
+        options.openPreview(url)
+        return `已在内置浏览器打开 ${url}`
       }
     }
   ]
