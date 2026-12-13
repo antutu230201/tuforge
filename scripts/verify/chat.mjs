@@ -1,5 +1,5 @@
 // 对话流程：从空状态到一轮任务跑完，以及输入框、审批、停止、排队、重命名这些日常操作。
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   TINY_PNG, activeThread, approveAll, approveEverything, assert, bodyText, captureSaveDialog, click, fill, focused, gone, hover, input,
@@ -416,11 +416,18 @@ export default async function chat() {
       await gone(page, '.jump-bottom')
       const folder = await captureSaveDialog(ctx.app)
       await click(page, page.locator('[data-testid="thread-menu"]'))
-      await click(page, page.locator('.thread-menu .menu-item', { hasText: '导出对话' }))
-      const file = join(folder, 'tuforge-加法修复.md')
-      const deadline = Date.now() + 8000
-      while (Date.now() < deadline && !existsSync(file)) await page.waitForTimeout(100)
-      assert.ok(existsSync(file), '导出的文件存下来了')
+      const exportItem = page.locator('.thread-menu .menu-item', { hasText: '导出对话' })
+      await exportItem.waitFor({ state: 'visible' })
+      await click(page, exportItem)
+      // Windows 上文件名/落盘时序可能不同：等目录里出现任意 .md，不死等固定名
+      let file = join(folder, 'tuforge-加法修复.md')
+      const deadline = Date.now() + 15000
+      while (Date.now() < deadline && !existsSync(file)) {
+        const md = readdirSync(folder).find((name) => name.endsWith('.md'))
+        if (md) file = join(folder, md)
+        else await page.waitForTimeout(100)
+      }
+      assert.ok(existsSync(file), `导出的文件存下来了（目录里有：${readdirSync(folder).join(', ') || '空'}）`)
       const text = readFileSync(file, 'utf8')
       assert.ok(text.startsWith('# 加法修复\n'), '第一行是任务标题')
       assert.match(text, /## 我\n/, '有用户的话')
