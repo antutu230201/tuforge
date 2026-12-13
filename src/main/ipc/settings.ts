@@ -6,10 +6,12 @@ import { homedir } from 'node:os'
 import { basename, join, resolve, sep } from 'node:path'
 import type { Settings } from '../../shared/types'
 import { MOCK_ID } from '../../agent/providers/mock'
-import { loadSettings, publicSettings, saveSettings } from '../store'
+import { clearGithubToken, loadSettings, publicSettings, saveSettings } from '../store'
 import type { AppContext } from '../context'
 import { transcribeAudio } from '../../agent/transcribe'
 import { listExtensions } from '../../agent/extensions'
+import { installMarketplaceItem, marketplaceStatus, uninstallMarketplaceItem } from '../../agent/marketplace'
+import { buildSyncPayload, pullSync, pushSync, type SyncPrefs } from '../../agent/gist-sync'
 import { handle, requireString, trustMainWindow } from './util'
 
 /** 从 cc-switch / Claude Code / Codex 的现有配置里读服务商信息（只读本地文件） */
@@ -84,6 +86,39 @@ export function registerSettingsIpc(ctx: AppContext): void {
 
   /** 插件清单：当前工作区会加载的 Skills / MCP（只读配置，不启动子进程） */
   handle(trusted, 'extensions:list', () => listExtensions(loadSettings(ctx.settingsFile).workspace))
+
+  /** 插件市场（本地精选清单）：安装/卸载只写 ~/.tuforge，不联网下载 */
+  handle(trusted, 'marketplace:list', () => marketplaceStatus())
+  handle(trusted, 'marketplace:install', (id: string) => installMarketplaceItem(requireString(id, '插件')))
+  handle(trusted, 'marketplace:uninstall', (id: string) => uninstallMarketplaceItem(requireString(id, '插件')))
+
+  /**
+   * 云端同步（GitHub Gist）：Token 只在主进程从本地设置里取，不进同步内容。
+   * 界面传上来的只有偏好（主题/语言等）和是否强行覆盖；冲突时把决定权还给界面确认。
+   */
+  handle(trusted, 'sync:push', async (prefs: SyncPrefs, force?: boolean) => {
+    const s = loadSettings(ctx.settingsFile)
+    const result = await pushSync({
+      token: s.githubToken ?? '', gistId: s.gistId, baseUpdatedAt: s.syncBaseUpdatedAt,
+      payload: buildSyncPayload(s, prefs ?? {}), force: Boolean(force), fetchImpl: ctx.fetch
+    })
+    if (result.status === 'ok') saveSettings(ctx.settingsFile, { gistId: result.gistId, syncBaseUpdatedAt: result.updatedAt })
+    return result
+  })
+
+  handle(trusted, 'sync:pull', async (force?: boolean) => {
+    const s = loadSettings(ctx.settingsFile)
+    return pullSync({
+      token: s.githubToken ?? '', gistId: s.gistId, baseUpdatedAt: s.syncBaseUpdatedAt,
+      localUpdatedAt: s.settingsUpdatedAt, force: Boolean(force), fetchImpl: ctx.fetch
+    })
+  })
+
+  /** 清除本地存的 GitHub Token（保存接口里空串表示"不改"，清除必须走这里） */
+  handle(trusted, 'sync:clear-token', () => {
+    clearGithubToken(ctx.settingsFile)
+    return publicSettings(loadSettings(ctx.settingsFile))
+  })
 
   handle(trusted, 'workspace:pick', async () => {
     const win = ctx.getWindow()
