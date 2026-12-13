@@ -8,6 +8,9 @@
   --radius-sm: 7px;
   --shadow: 0 12px 36px rgba(0, 0, 0, .32);
   --chat-font: 15px;
+  /* 控件统一高度：输入框、下拉、同一行里的按钮都按这两个值走，行高才不会一样一个样 */
+  --control-h: 34px;
+  --control-h-sm: 30px;
 }
 /* 深色（默认）：灰阶为主，和 Codex 桌面版一个路子 */
 :root, :root[data-theme="dark"] {
@@ -58,7 +61,11 @@
   --border: rgba(36, 48, 32, .12); --border-strong: rgba(36, 48, 32, .26);
   --accent: #5b8c5a; --accent-fg: #ffffff; --accent-soft: rgba(91, 140, 90, .1);
   --ok: #4a8a5f; --warn: #a8720f; --danger: #b94b40; --info: #3f7a6a; --link: #3f7a6a;
+  --ok-soft: rgba(74, 138, 95, .12); --warn-soft: rgba(168, 114, 15, .12);
+  --danger-soft: rgba(185, 75, 64, .11); --info-soft: rgba(63, 122, 106, .12);
   --add-fg: #2f7d43; --del-fg: #bb3a30;
+  --add-bg: rgba(47, 125, 67, .13); --del-bg: rgba(187, 58, 48, .12);
+  --diff-gutter: rgba(36, 48, 32, .04);
   --hl-keyword: #a23e3e; --hl-string: #2f6b3f; --hl-number: #7a5a00; --hl-comment: #84967c;
   --hl-title: #3f6f8a; --hl-attr: #8a5a12; --hl-type: #4a7a2a; --hl-literal: #a55a12; --hl-punct: #444;
   --shadow: 0 12px 36px rgba(40, 60, 35, .18);
@@ -71,7 +78,11 @@
   --border: rgba(168, 85, 247, .2); --border-strong: rgba(168, 85, 247, .42);
   --accent: #a855f7; --accent-fg: #ffffff; --accent-soft: rgba(168, 85, 247, .14);
   --ok: #4ade80; --warn: #fbbf24; --danger: #fb7185; --info: #67e8f9; --link: #c4b5fd;
+  --ok-soft: rgba(74, 222, 128, .13); --warn-soft: rgba(251, 191, 36, .14);
+  --danger-soft: rgba(251, 113, 133, .13); --info-soft: rgba(103, 232, 249, .12);
   --add-fg: #6ee7a0; --del-fg: #fb8f99;
+  --add-bg: rgba(110, 231, 160, .14); --del-bg: rgba(251, 143, 153, .13);
+  --diff-gutter: rgba(255, 255, 255, .04);
   --hl-keyword: #f0abfc; --hl-string: #bef264; --hl-number: #c4b5fd; --hl-comment: #8b81b5;
   --hl-title: #93c5fd; --hl-attr: #fde68a; --hl-type: #5eead4; --hl-literal: #fdba74; --hl-punct: #ddd6fe;
   --shadow: 0 12px 40px rgba(0, 0, 0, .5);
@@ -84,7 +95,11 @@
   --border: rgba(28, 43, 58, .12); --border-strong: rgba(28, 43, 58, .26);
   --accent: #2b7cd3; --accent-fg: #ffffff; --accent-soft: rgba(43, 124, 211, .1);
   --ok: #1f8a6a; --warn: #a8720f; --danger: #c2392e; --info: #2b7cd3; --link: #1f66b3;
+  --ok-soft: rgba(31, 138, 106, .11); --warn-soft: rgba(168, 114, 15, .12);
+  --danger-soft: rgba(194, 57, 46, .1); --info-soft: rgba(43, 124, 211, .1);
   --add-fg: #1a7f37; --del-fg: #c62b22;
+  --add-bg: rgba(26, 127, 55, .13); --del-bg: rgba(198, 43, 34, .11);
+  --diff-gutter: rgba(28, 43, 58, .04);
   --hl-keyword: #b12a5a; --hl-string: #1f6b45; --hl-number: #7a4a00; --hl-comment: #869bb0;
   --hl-title: #5b3fb8; --hl-attr: #9a5410; --hl-type: #2b7a2b; --hl-literal: #b35900; --hl-punct: #444;
   --shadow: 0 12px 36px rgba(30, 60, 100, .16);
@@ -97,7 +112,11 @@
   --border: rgba(255, 255, 255, .14); --border-strong: rgba(255, 255, 255, .28);
   --accent: #8b7cf6; --accent-fg: #ffffff; --accent-soft: rgba(139, 124, 246, .2);
   --ok: #5eead4; --warn: #fcd34d; --danger: #fb8f99; --info: #93c5fd; --link: #c4b5fd;
+  --ok-soft: rgba(94, 234, 212, .14); --warn-soft: rgba(252, 211, 77, .14);
+  --danger-soft: rgba(251, 143, 153, .14); --info-soft: rgba(147, 197, 253, .13);
   --add-fg: #6ee7a0; --del-fg: #fb8f99;
+  --add-bg: rgba(110, 231, 160, .15); --del-bg: rgba(251, 143, 153, .14);
+  --diff-gutter: rgba(255, 255, 255, .05);
   --hl-keyword: #f0abfc; --hl-string: #bef264; --hl-number: #c4b5fd; --hl-comment: #8f89b8;
   --hl-title: #93c5fd; --hl-attr: #fde68a; --hl-type: #5eead4; --hl-literal: #fdba74; --hl-punct: #ede9fe;
   --shadow: 0 12px 40px rgba(0, 0, 0, .5);
@@ -145,7 +164,7 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; }
 
 /* ───────────────────────── 按钮、标签、开关 ───────────────────────── */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--control-h-sm); padding: 0 12px; border-radius: var(--radius-sm);
   border: 1px solid var(--border); background: var(--bg-raised); color: var(--fg); font-size: 13px; white-space: nowrap;
   transition: background .14s, border-color .14s, opacity .14s;
 }
@@ -205,7 +224,9 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; }
 .section-title { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 8px; font-size: 12px; font-weight: 600; color: var(--fg-muted); }
 .section-title:first-child { margin-top: 0; }
 .section-title-aside { font-weight: 400; }
-.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 14px; }
+/* 每一行的控件都按 --control-h 对齐：输入框、下拉、同一行里的按钮高度一致，
+   开关和分段控件在行内垂直居中，这样设置页从上往下扫过去是一根根齐平的线 */
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .field-label { font-size: 12.5px; font-weight: 500; color: var(--fg-muted); }
 .field-optional { font-weight: 400; color: var(--fg-faint); margin-left: 4px; }
 .field-hint { font-size: 12px; color: var(--fg-faint); line-height: 1.5; }
@@ -213,19 +234,25 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -.01em; }
 /* 英文标签比中文长：不许把标签挤换行，说明文字自己占剩下的宽度 */
 .field-row .field-label { flex: 0 0 auto; white-space: nowrap; }
 .field-row .field-hint { flex: 1 1 auto; }
-.field-inline { display: flex; align-items: center; gap: 8px; }
-.field-inline > input { flex: 1; min-width: 0; }
+.field-control { display: flex; align-items: center; gap: 8px; min-height: var(--control-h); }
+.field-control > :where(input, select, textarea, .field-inline) { flex: 1 1 auto; min-width: 0; }
+.field-control > :where(.switch, .segmented, .btn, .kbd) { flex: 0 0 auto; }
+.field-inline { display: flex; align-items: center; gap: 8px; min-height: var(--control-h); }
+.field-inline > input, .field-inline > select { flex: 1 1 auto; min-width: 0; }
+/* 按钮跟输入框一样高：之前按钮 32、输入框 34，并排看总是差一截 */
+.field-inline > .btn, .sync-actions > .btn, .update-check > .btn { height: var(--control-h); }
 .field-icon { color: var(--fg-faint); flex: 0 0 auto; }
 /* :where() 把这条规则的优先级压到最低，各处自己的 .xxx input { … } 才盖得住它 */
 input:where(:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"])), textarea, select {
-  height: 34px; padding: 5px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
+  height: var(--control-h); padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--bg-sunken); color: var(--fg); outline: none; transition: border-color .14s; width: 100%;
 }
 textarea { height: auto; resize: vertical; line-height: 1.5; }
 input::placeholder, textarea::placeholder { color: var(--fg-faint); }
 input:focus, textarea:focus, select:focus { border-color: var(--border-strong); }
 input:disabled { opacity: .55; }
-select { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--fg-muted) 50%), linear-gradient(135deg, var(--fg-muted) 50%, transparent 50%); background-position: calc(100% - 14px) 14px, calc(100% - 9px) 14px; background-size: 5px 5px; background-repeat: no-repeat; }
+/* 箭头位置跟着控件高度走，改 --control-h 不会再跑偏 */
+select { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--fg-muted) 50%), linear-gradient(135deg, var(--fg-muted) 50%, transparent 50%); background-position: calc(100% - 14px) calc(50% - 2px), calc(100% - 9px) calc(50% - 2px); background-size: 5px 5px; background-repeat: no-repeat; }
 input[type="range"] { width: 100%; accent-color: var(--accent); }
 input[type="datetime-local"], input[type="time"], input[type="number"] { font-variant-numeric: tabular-nums; }
 code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); padding: 1px 5px; border-radius: 5px; }
@@ -489,6 +516,10 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .composer:focus-within { border-color: var(--border-strong); }
 .composer textarea { height: auto; min-height: 24px; max-height: 220px; padding: 0 4px; border: none; background: transparent; resize: none; font-size: 15.5px; line-height: 1.55; overflow-y: auto; }
 .composer textarea:focus { border: none; }
+/* 圆角容器里的输入框不要再套一圈方形焦点框：容器的 focus-within 已经把"我在编辑"说清楚了。
+   之前输入框聚焦时会在 composer 内部画出一个方块，看起来像两个框叠在一起 */
+.composer textarea:focus-visible, .search-box input:focus-visible, .palette-search input:focus-visible { outline: none; }
+.search-box:focus-within, .palette-search:focus-within { border-color: var(--border-strong); }
 .composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .composer-tools, .composer-send { display: flex; align-items: center; gap: 4px; min-width: 0; flex-wrap: wrap; }
 .composer-send { margin-left: auto; flex-wrap: nowrap; }
@@ -681,12 +712,14 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .review-worktree-actions .btn { flex: 1; }
 
 /* ───────────────────────── 设置 ───────────────────────── */
-.settings { display: flex; gap: 20px; min-height: 380px; }
-.settings-nav { display: flex; flex-direction: column; gap: 2px; flex: 0 0 132px; }
-.settings-tab { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); text-align: left; font-size: 13.5px; }
+/* 设置页高度固定：左边导航、右边内容各自滚动，切页签时整块卡片不再忽高忽低。
+   之前是 min-height: 380，内容多少直接决定高度，八个页签就是八个不同的框 */
+.dialog-body.settings { display: flex; gap: 16px; height: clamp(380px, 60vh, 600px); overflow: hidden; padding: 4px 20px 20px; }
+.settings-nav { display: flex; flex-direction: column; gap: 2px; flex: 0 0 132px; overflow-y: auto; padding-right: 4px; }
+.settings-tab { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); text-align: left; font-size: 13.5px; }
 .settings-tab:hover { background: var(--bg-hover); color: var(--fg); }
 .settings-tab-on { background: var(--bg-hover); color: var(--fg); font-weight: 500; }
-.settings-page { flex: 1; min-width: 0; }
+.settings-page { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 0 4px 10px 0; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .test-result { padding: 8px 11px; margin-bottom: 10px; border-radius: var(--radius-sm); font-size: 13px; border: 1px solid var(--border); }
 .test-result-ok { border-color: var(--ok); color: var(--ok); }
 .test-result-bad { border-color: var(--danger); color: var(--danger); }
@@ -701,6 +734,10 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .effort-label { display: flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 600; color: var(--fg); }
 .effort-hint { font-size: 11.5px; line-height: 1.45; color: var(--fg-faint); }
 .settings-import { align-self: flex-start; }
+/* 一排并排的动作按钮（设置页里"切服务商 / 导入配置"这种） */
+.settings-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.settings-actions .btn { height: var(--control-h); }
+.settings-actions .settings-note { flex: 1 1 auto; min-width: 0; font-size: 12.5px; }
 .recent-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .recent-item { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: none; border-radius: var(--radius-sm); background: transparent; text-align: left; font-size: 13px; }
 .recent-item:hover { background: var(--bg-hover); }
@@ -809,11 +846,13 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .sync-conflict-actions { display: flex; gap: 6px; flex: 0 0 auto; margin-left: auto; }
 .sync-conflict-actions .btn { white-space: nowrap; }
 
-/* ── 并行派发 / 状态总览 / 模板 / 额度 / 快捷键 / 压缩卡 ── */
+/* ── 并行派发 / 状态总览 / 模板 / 额度 / 快捷键 / 压缩卡 ──
+   这一批早期用的是 --panel / --panel2 / --text / --muted，主题里从来没定义过，
+   浏览器会把整条声明判无效（背景直接透明、文字回到默认色）。统一改成已有的变量名 */
 .status-summary { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0 2px; }
-.status-chip { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
-.status-chip:hover { color: var(--text); }
-.status-chip-on { background: var(--panel2); color: var(--text); border-color: var(--text); }
+.status-chip { border: 1px solid var(--border); background: transparent; color: var(--fg-muted); border-radius: 999px; padding: 2px 8px; font-size: 11px; cursor: pointer; white-space: nowrap; }
+.status-chip:hover { color: var(--fg); }
+.status-chip-on { background: var(--bg-sunken); color: var(--fg); border-color: var(--border-strong); }
 .thread-tag-parallel { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-pop-wrap { position: relative; display: inline-flex; }
 .parallel-menu, .templates-menu { min-width: 260px; max-width: 320px; }
@@ -821,31 +860,31 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .template-row { display: flex; align-items: center; gap: 2px; }
 .template-row .menu-item { flex: 1; }
 .template-save { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-top: 1px solid var(--border); }
-.template-save input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); color: var(--text); }
-.parallel-compare { width: min(768px, 100%); margin: 0 auto 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-sizing: border-box; }
+.template-save input { height: var(--control-h-sm); padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--fg); }
+.parallel-compare { width: min(768px, 100%); margin: 0 auto 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-raised); box-sizing: border-box; }
 .parallel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-size: 13px; }
 .parallel-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .parallel-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.parallel-card-active { border-color: var(--text); }
+.parallel-card-active { border-color: var(--accent); }
 .parallel-model { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.parallel-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 12px; }
-.parallel-files { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.parallel-summary { margin: 0; color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.parallel-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--fg-muted); font-size: 12px; }
+.parallel-files { color: var(--fg-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.parallel-summary { margin: 0; color: var(--fg-muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .parallel-actions { display: flex; gap: 6px; margin-top: auto; }
 .quota { margin-bottom: 14px; }
-.quota-bar { position: relative; height: 8px; border-radius: 999px; background: var(--panel2); overflow: visible; margin: 6px 0; }
+.quota-bar { position: relative; height: 8px; border-radius: 999px; background: var(--bg-sunken); overflow: visible; margin: 6px 0; }
 .quota-bar .budget-fill { display: block; height: 100%; border-radius: 999px; }
-.quota-time-line { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text); border-radius: 1px; }
-.quota-warn { color: #d97706; font-size: 12px; margin: 2px 0; }
+.quota-time-line { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--fg); border-radius: 1px; }
+.quota-warn { color: var(--warn); font-size: 12px; margin: 2px 0; }
 .quota-fields { display: flex; gap: 8px; flex-wrap: wrap; }
-.quota-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); flex: 1; min-width: 90px; }
-.quota-fields input { padding: 5px 7px; border: 1px solid var(--border); border-radius: 7px; background: var(--panel); color: var(--text); font-size: 12px; }
+.quota-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--fg-muted); flex: 1; min-width: 90px; }
+.quota-fields input { height: var(--control-h-sm); padding: 0 7px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--fg); font-size: 12px; }
 .shortcut-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--border); }
 .shortcut-label { flex: 1; font-size: 13px; }
-.compact-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 8px 0; background: var(--panel); }
+.compact-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 8px 0; background: var(--bg-raised); }
 .compact-head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
-.compact-bar { height: 6px; border-radius: 999px; background: var(--panel2); margin: 8px 0 6px; overflow: hidden; }
-.compact-bar-fill { display: block; height: 100%; background: var(--muted); border-radius: 999px; }
-.compact-card p { margin: 0; color: var(--muted); font-size: 12px; }
+.compact-bar { height: 6px; border-radius: 999px; background: var(--bg-sunken); margin: 8px 0 6px; overflow: hidden; }
+.compact-bar-fill { display: block; height: 100%; background: var(--fg-faint); border-radius: 999px; }
+.compact-card p { margin: 0; color: var(--fg-muted); font-size: 12px; }
 .compact-summary { margin-top: 6px; font-size: 12px; }
-.compact-summary summary { cursor: pointer; color: var(--muted); display: flex; align-items: center; gap: 4px; }
+.compact-summary summary { cursor: pointer; color: var(--fg-muted); display: flex; align-items: center; gap: 4px; }

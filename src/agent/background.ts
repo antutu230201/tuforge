@@ -1,6 +1,8 @@
 // 后台任务：跑长驻命令（开发服务器、watch 模式）而不阻塞 agent 循环。
 // 输出在内存里环形缓存，agent 用 read_output 轮询增量，终端面板用 onData 实时显示。
 import { execFile, spawn, type ChildProcessByStdio } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Readable } from 'node:stream'
 import type { TaskSnapshot } from '../shared/types'
 
@@ -34,6 +36,28 @@ async function waitUntil(done: () => boolean, timeoutMs: number): Promise<void> 
 }
 
 /**
+ * Windows 上优先用 Git 自带的 bash。
+ * 模型是按 POSIX 习惯写命令的（ls / find / grep / 2>/dev/null / | head），
+ * 交给 cmd.exe 会成片失败：`find` 会命中去 C:\Windows\System32\find.exe（那是查字符串的另一个程序），
+ * `2>/dev/null` 会被 cmd 当成非法路径报"系统找不到指定的路径"。一次探索要白白浪费好几轮。
+ * Git 未必装在默认位置（这台机器就在 D:\Git），所以在 PATH 里挨个找 bash.exe；找不到就退回 cmd，行为不变。
+ */
+let winShell: string | null | undefined
+function resolveWinShell(): string | null {
+  if (winShell !== undefined) return winShell
+  const dirs = (process.env.PATH ?? '').split(';').filter(Boolean)
+  const candidates = [
+    process.env.TUFORGE_SHELL,
+    ...dirs.map((dir) => join(dir, 'bash.exe')),
+    join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
+    join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'),
+    join(process.env.LOCALAPPDATA ?? '', 'Programs', 'Git', 'bin', 'bash.exe')
+  ].filter((p): p is string => Boolean(p))
+  winShell = candidates.find((p) => existsSync(p)) ?? null
+  return winShell
+}
+
+/**
  * 用系统的 shell 启动一条命令字符串。
  * 注意必须走 shell，不能 execFile('cmd.exe', ['/c', command])：
  * 那样 Node 会按自己的规则把参数里的引号转义成 \"，而 cmd.exe 不认，带引号的命令（如 node -e "..."）会直接坏掉。
@@ -45,7 +69,7 @@ export function spawnShell(
 ): ChildProcessByStdio<null, Readable, Readable> {
   return spawn(command, {
     cwd: options.cwd,
-    shell: true,
+    shell: isWin ? (resolveWinShell() ?? true) : true,
     windowsHide: true,
     // POSIX 下单独进程组，才能整组结束
     detached: !isWin,

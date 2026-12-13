@@ -693,6 +693,8 @@ export default function App(): React.JSX.Element {
             <ChatView
               key={active.id}
               items={active.items}
+              // 等审批的时候不算"在思考"：底下那张卡已经说明在等谁
+              busy={isActiveThread(active) && !approval}
               empty={<EmptyState onPick={(text) => setDrafts((prev) => ({ ...prev, [active.id]: text }))} hasWorkspace={Boolean(settings.workspace)} />}
               // 还在跑的时候不给"重新回答"：这时点了只会被告知线程忙
               onRetry={isActiveThread(active) ? undefined : () => { void actions.retry() }}

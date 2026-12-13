@@ -9,6 +9,8 @@ export interface ProviderConfig {
   model: string
   /** 推理强度；不传则不发送 reasoning_effort，保持服务商默认行为 */
   reasoningEffort?: ReasoningEffort
+  /** 多久没有新数据就判定卡死；默认 90 秒，测试里可以调小 */
+  idleTimeoutMs?: number
   fetchImpl?: typeof fetch
 }
 
@@ -55,6 +57,36 @@ export function effortParams(providerId: string, effort: ReasoningEffort): Recor
 /** 服务商明确表示不认识推理强度参数时，响应体里常见的措辞 */
 const EFFORT_REJECTED = /reasoning_effort|enable_thinking|thinking|unknown\s+(parameter|field|property|argument)|unsupported\s+(parameter|field|property)|extra\s+fields|not\s+supported|unrecognized/i
 
+/**
+ * 多久没有收到任何新数据就判定这条请求已经死了。
+ * 之前没有这层保护：接口挂住（代理断了、中转站不回数据）时 fetch 和 SSE 都永远等下去，
+ * 界面就一直是"运行中"，用户只能看着转圈。
+ */
+const IDLE_TIMEOUT_MS = 90_000
+
+/** 看门狗：每收到一点数据就续一次，超时就中止请求 */
+class Watchdog {
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private fired = false
+  private readonly onFire: () => void
+  constructor(private readonly controller: AbortController, private readonly ms: number) {
+    this.onFire = () => { this.fired = true; controller.abort() }
+  }
+  /** 有新进展：重新计时 */
+  kick(): void {
+    this.stop()
+    this.timer = setTimeout(this.onFire, this.ms)
+  }
+  stop(): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  }
+  /** 这次中止是不是超时造成的（区别于用户点停止） */
+  get timedOut(): boolean {
+    return this.fired
+  }
+}
+
 export class OpenAICompatProvider implements ModelProvider {
   id: string
   lastUsage: Usage | null = null
@@ -88,57 +120,78 @@ export class OpenAICompatProvider implements ModelProvider {
     })
 
     const sendEffort = Boolean(this.config.reasoningEffort) && !this.effortRejected
-    let res = await this.post(body(sendEffort))
+    // 一次对话用一个自己的 controller：既能把外部"停止"传进来，也能在看门狗超时时掐断
+    const controller = new AbortController()
+    const relay = (): void => controller.abort()
+    this.signal?.addEventListener('abort', relay, { once: true })
+    const watchdog = new Watchdog(controller, this.config.idleTimeoutMs ?? IDLE_TIMEOUT_MS)
+    try {
+      let res = await this.post(body(sendEffort), controller.signal, watchdog)
 
-    // 选了推理强度但服务商返回 400 且点名不认识该参数：去掉参数重试一次，之后都不再发
-    if (sendEffort && res.status === 400) {
-      const text = await res.text()
-      if (EFFORT_REJECTED.test(text)) {
-        this.effortRejected = true
-        this.onEffortRejected?.()
-        res = await this.post(body(false))
-      } else {
-        res = new Response(text, { status: 400 })
+      // 选了推理强度但服务商返回 400 且点名不认识该参数：去掉参数重试一次，之后都不再发
+      if (sendEffort && res.status === 400) {
+        const text = await res.text()
+        if (EFFORT_REJECTED.test(text)) {
+          this.effortRejected = true
+          this.onEffortRejected?.()
+          res = await this.post(body(false), controller.signal, watchdog)
+        } else {
+          res = new Response(text, { status: 400 })
+        }
       }
-    }
 
-    if (!res.ok) {
-      const text = await res.text()
-      throw new Error(`模型 API 错误 ${res.status}: ${text.slice(0, 500)}`)
-    }
-
-    const data = onToken && res.body ? await readStream(res.body, onToken, onReasoning) : ((await res.json()) as ApiResponse)
-    if (data.usage) {
-      this.lastUsage = {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens
+      if (!res.ok) {
+        const text = await res.text()
+        throw new Error(`模型 API 错误 ${res.status}: ${text.slice(0, 500)}`)
       }
-      this.totalUsage.promptTokens += this.lastUsage.promptTokens
-      this.totalUsage.completionTokens += this.lastUsage.completionTokens
-      this.totalUsage.totalTokens += this.lastUsage.totalTokens
+
+      const data = onToken && res.body
+        ? await readStream(res.body, onToken, onReasoning, watchdog)
+        : ((await res.json()) as ApiResponse)
+
+      if (data.usage) {
+        this.lastUsage = {
+          promptTokens: data.usage.prompt_tokens,
+          completionTokens: data.usage.completion_tokens,
+          totalTokens: data.usage.total_tokens
+        }
+        this.totalUsage.promptTokens += this.lastUsage.promptTokens
+        this.totalUsage.completionTokens += this.lastUsage.completionTokens
+        this.totalUsage.totalTokens += this.lastUsage.totalTokens
+      }
+
+      const msg = data.choices[0]?.message
+      if (!msg) throw new Error('模型 API 返回为空')
+
+      const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((c) => ({
+        id: c.id,
+        name: c.function.name,
+        arguments: safeParse(c.function.arguments)
+      }))
+      const reasoning = msg.reasoning_content ?? msg.reasoning ?? undefined
+
+      return { role: 'assistant', content: msg.content ?? '', toolCalls, ...(reasoning ? { reasoning } : {}) }
+    } catch (err) {
+      // 超时和用户主动停止要分开说：前者是环境问题，后者是用户的选择
+      if (watchdog.timedOut && !this.signal?.aborted) {
+        throw new Error('模型服务 90 秒没有返回任何数据，已自动中断。请检查接口地址、网络代理和 API Key 是否可达。')
+      }
+      throw err
+    } finally {
+      watchdog.stop()
+      this.signal?.removeEventListener('abort', relay)
     }
-
-    const msg = data.choices[0]?.message
-    if (!msg) throw new Error('模型 API 返回为空')
-
-    const toolCalls: ToolCall[] = (msg.tool_calls ?? []).map((c) => ({
-      id: c.id,
-      name: c.function.name,
-      arguments: safeParse(c.function.arguments)
-    }))
-    const reasoning = msg.reasoning_content ?? msg.reasoning ?? undefined
-
-    return { role: 'assistant', content: msg.content ?? '', toolCalls, ...(reasoning ? { reasoning } : {}) }
   }
 
   /** 发请求；网络错误、429、5xx 自动重试，最多 3 次 */
-  private async post(body: Record<string, unknown>): Promise<Response> {
+  private async post(body: Record<string, unknown>, signal: AbortSignal, watchdog: Watchdog): Promise<Response> {
     let lastErr: unknown
     for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal.aborted) break
       try {
+        watchdog.kick()
         const res = await (this.config.fetchImpl ?? fetch)(`${this.config.baseUrl}/chat/completions`, {
-          signal: this.signal,
+          signal,
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -150,10 +203,12 @@ export class OpenAICompatProvider implements ModelProvider {
         lastErr = new Error(`模型 API 错误 ${res.status}`)
       } catch (e) {
         lastErr = e
-        if (this.signal?.aborted) throw e
+        // 被中止（用户停止或超时）：没有重试的意义，直接交给上层判断
+        if (signal.aborted) throw e
       }
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
     }
+    if (signal.aborted) throw lastErr ?? new Error('已停止')
     throw new Error('连不上模型服务，请检查网络、接口地址和 API Key（' + (lastErr instanceof Error ? lastErr.message : String(lastErr)) + '）')
   }
 }
@@ -200,7 +255,8 @@ interface ApiResponse {
 async function readStream(
   body: ReadableStream<Uint8Array>,
   onToken: (text: string) => void,
-  onReasoning?: (text: string) => void
+  onReasoning?: (text: string) => void,
+  watchdog?: Watchdog
 ): Promise<ApiResponse> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
@@ -213,6 +269,8 @@ async function readStream(
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    // 每收到一片就续命：模型还在吐字就一直等，安静超过阈值就由看门狗掐断
+    watchdog?.kick()
     buffer += decoder.decode(value, { stream: true })
     const lines = buffer.split('\n')
     buffer = lines.pop() ?? ''

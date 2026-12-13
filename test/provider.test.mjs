@@ -75,6 +75,74 @@ test('服务商拒绝推理参数时去掉重试一次，之后不再发', async
   assert.equal('reasoning_effort' in bodies[2], false, '之后都不再发')
 })
 
+test('接口一直不回数据：按超时判定失败，不留着界面转圈', async () => {
+  // 模拟"连上了但一个字节都不给"：只有 abort 才会让它失败
+  let aborted = 0
+  const fetchImpl = (url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => {
+      aborted++
+      reject(new Error('aborted'))
+    })
+  })
+  const provider = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm',
+    idleTimeoutMs: 60, fetchImpl
+  })
+  const started = Date.now()
+  await assert.rejects(
+    provider.chat([{ role: 'user', content: 'hi' }], [], () => {}),
+    /没有返回任何数据/
+  )
+  const spent = Date.now() - started
+  assert.equal(aborted, 1, '超时后不该再重试')
+  // 走满三次重试至少要 2+4 秒；这里应该只等一个超时周期
+  assert.ok(spent < 2000, `应该在超时后立刻返回，实际 ${spent}ms`)
+})
+
+test('流吐了一片就不吭声：同样被判超时，已收到的字不丢', async () => {
+  const encoder = new TextEncoder()
+  let aborted = 0
+  const fetchImpl = async (url, init) => {
+    const body = new ReadableStream({
+      start(controller) {
+        // 先正常吐一个增量，然后保持连接不关（真实的中转站卡住就是这样）
+        controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"你"}}]}\n\n'))
+        init.signal.addEventListener('abort', () => {
+          aborted++
+          controller.error(new Error('aborted'))
+        })
+      }
+    })
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+  }
+  const provider = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm',
+    idleTimeoutMs: 80, fetchImpl
+  })
+  const got = []
+  await assert.rejects(
+    provider.chat([{ role: 'user', content: 'hi' }], [], (text) => got.push(text)),
+    /没有返回任何数据/
+  )
+  assert.deepEqual(got, ['你'], '超时前收到的增量已经交给界面了')
+  assert.equal(aborted, 1)
+})
+
+test('用户点停止：报中止，不报超时', async () => {
+  const fetchImpl = (url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(new Error('aborted')))
+  })
+  const provider = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm',
+    idleTimeoutMs: 5000, fetchImpl
+  })
+  const controller = new AbortController()
+  provider.signal = controller.signal
+  const pending = provider.chat([{ role: 'user', content: 'hi' }], [])
+  setTimeout(() => controller.abort(), 20)
+  await assert.rejects(pending, (err) => !/没有返回任何数据/.test(err.message))
+})
+
 test('语音转写：拼地址、发 multipart、解析文字', async () => {
   assert.equal(transcriptionUrl('https://x.example/v1/'), 'https://x.example/v1/audio/transcriptions')
   let seen

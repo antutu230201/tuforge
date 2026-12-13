@@ -157,7 +157,8 @@ export function Dialog({ title, subtitle, onClose, width = 560, children }: {
     const card = root.current
     const preferred = card?.querySelector<HTMLElement>('[data-autofocus]')
     const first = preferred ?? card?.querySelector<HTMLElement>('input, textarea, select, button:not(.dialog-close)')
-    first?.focus()
+    // preventScroll：设置页这类有内层滚动区的对话框，聚焦第一个控件不该把内容顶上去
+    first?.focus({ preventScroll: true })
     const onKey = (event: KeyboardEvent): void => {
       // 在单行输入框里按回车 = 点默认按钮（多行输入框、下拉框、链接不拦）
       if (event.key === 'Enter' && !event.isComposing) {

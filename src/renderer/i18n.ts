@@ -589,6 +589,8 @@ const STRINGS = {
   'settings.voiceModel': { zh: '转写模型', en: 'Transcription model' },
   'settings.voiceModelHint': { zh: '录音会发到当前服务商的 /audio/transcriptions 接口转成文字。服务商没这个接口时会明确报错；也可以用系统输入法的语音输入代替。', en: 'Recordings are sent to the current provider’s /audio/transcriptions endpoint to become text. If the provider has no such endpoint, you’ll get a clear error; your system input method’s voice input also works.' },
   'settings.importConfig': { zh: '从 cc-switch / Claude Code / Codex 导入配置', en: 'Import config from cc-switch / Claude Code / Codex' },
+  'settings.switchToCustom': { zh: '切到自定义服务商', en: 'Use a custom provider' },
+  'settings.switchToCustomHint': { zh: '填上接口地址和 API Key 后就能处理真实任务。', en: 'Add an API endpoint and key to run real tasks.' },
   'settings.projectFolder': { zh: '项目文件夹', en: 'Project folder' },
   'settings.workspace': { zh: '工作区', en: 'Workspace' },
   'settings.workspaceHint': { zh: 'Agent 只在这个目录里读文件、改文件、跑命令。新任务用它；已经跑过的任务继续用它们自己的目录。', en: 'The agent only reads files, edits files, and runs commands in this folder. New tasks use it; tasks that already ran keep their own folders.' },

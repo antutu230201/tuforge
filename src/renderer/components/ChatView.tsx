@@ -1,6 +1,6 @@
 // 聊天记录区域：把一个线程的聊天项画出来，处理滚动，底部挂审批卡。
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ShieldAlert } from 'lucide-react'
+import { ArrowDown, Loader2, ShieldAlert } from 'lucide-react'
 import type { Approval } from '../logic/threads'
 import type { ChatItem } from '../logic/chat-items'
 import { AssistantMessage, CompactCard, ErrorRow, NoticeRow, PlanCard, SummaryCard, ToolRow, UsageRow, UserMessage } from './Message'
@@ -11,11 +11,13 @@ const SUGGESTION_KEYS: StringKey[] = ['chat.suggestion1', 'chat.suggestion2', 'c
 /** 距底超过这么多像素，就认为用户翻上去看了，不再自动跟着滚 */
 const STICK_DISTANCE = 120
 
-export function ChatView({ items, empty, onRetry, children }: {
+export function ChatView({ items, empty, onRetry, busy = false, children }: {
   items: ChatItem[]
   /** 空线程时显示什么 */
   empty: React.JSX.Element
   onRetry?: () => void
+  /** 这一轮还在跑：最后一条不是助手消息时先占一行"思考中"，别让界面看着像死了 */
+  busy?: boolean
   /** 挂在最下面的东西（审批卡、排队提示） */
   children?: React.ReactNode
 }): React.JSX.Element {
@@ -35,6 +37,10 @@ export function ChatView({ items, empty, onRetry, children }: {
     for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === 'assistant') return items[i].id
     return null
   })()
+  // 刚发出去、或者刚跑完一个工具，助手这一条还没回来：先显示"思考中"占位。
+  // 之前这段时间界面上什么都没有，看着像卡死了
+  const last = items[items.length - 1]
+  const waiting = busy && (!last || last.kind === 'user' || last.kind === 'tool' || last.kind === 'plan' || last.kind === 'notice')
 
   if (!items.length) {
     return (
@@ -80,6 +86,11 @@ export function ChatView({ items, empty, onRetry, children }: {
               return <CompactCard key={item.id} item={item} />
           }
         })}
+        {waiting && (
+          <div className="msg-thinking" data-testid="thinking-placeholder" role="status">
+            <Loader2 size={14} className="spin" />{t('chat.thinking')}
+          </div>
+        )}
         {children}
       </div>
       {away && (

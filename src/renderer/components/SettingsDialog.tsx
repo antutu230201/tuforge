@@ -1,5 +1,5 @@
 // 设置页：模型、项目、工作树、外观、数据与关于。改了就存，不用点保存。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Brain, Check, CircleAlert, CloudUpload, FolderOpen, GitBranch, Keyboard, KeyRound, Palette, Server, Sparkles, Store, Wallet
 } from 'lucide-react'
@@ -43,6 +43,24 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; models?: string[]; message?: string } | null>(null)
   const [userData, setUserData] = useState('')
+  /** 内容区是独立滚动的：换页签要回到顶部，不然会停在上一页的高度上 */
+  const pageRef = useRef<HTMLDivElement>(null)
+  const navRef = useRef<HTMLElement>(null)
+
+  useEffect(() => { pageRef.current?.scrollTo({ top: 0 }) }, [tab])
+
+  /** 上下方向键在页签之间移动，焦点跟着走（键盘用户不用 Tab 一个个跳） */
+  const stepTab = (delta: number): void => {
+    const index = TABS.findIndex((item) => item.id === tab)
+    const next = TABS[(index + delta + TABS.length) % TABS.length]
+    setTab(next.id)
+    navRef.current?.querySelector<HTMLElement>(`[data-testid="settings-tab-${next.id}"]`)?.focus()
+  }
+  const onNavKey = (event: React.KeyboardEvent): void => {
+    if (event.key === 'ArrowDown') { event.preventDefault(); stepTab(1) }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); stepTab(-1) }
+    else if (event.key === 'Home') { event.preventDefault(); stepTab(-TABS.length + 1) }
+  }
 
   const save = (patch: Partial<Settings>): void => {
     onSave(patch).catch((err: unknown) => onToast(errorMessage(err), 'error'))
@@ -111,15 +129,16 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
   return (
     <Dialog title={t('settings.title')} onClose={onClose} width={760} subtitle={t('settings.subtitle')}>
       <DialogBody className="settings">
-        <nav className="settings-nav" aria-label={t('settings.navLabel')}>
+        <nav className="settings-nav" aria-label={t('settings.navLabel')} role="tablist" aria-orientation="vertical" ref={navRef} onKeyDown={onNavKey}>
           {TABS.map((item) => (
-            <button key={item.id} type="button" className={`settings-tab ${tab === item.id ? 'settings-tab-on' : ''}`} data-testid={`settings-tab-${item.id}`}
-              aria-current={tab === item.id} onClick={() => setTab(item.id)}>
+            <button key={item.id} type="button" role="tab" id={`settings-tab-${item.id}`} aria-controls={`settings-panel-${item.id}`}
+              className={`settings-tab ${tab === item.id ? 'settings-tab-on' : ''}`} data-testid={`settings-tab-${item.id}`}
+              aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} onClick={() => setTab(item.id)}>
               {item.icon}<span>{t(`settings.tab.${item.id}`)}</span>
             </button>
           ))}
         </nav>
-        <div className="settings-page" data-testid={`settings-page-${tab}`}>
+        <div className="settings-page" data-testid={`settings-page-${tab}`} role="tabpanel" aria-labelledby={`settings-tab-${tab}`} ref={pageRef} tabIndex={-1}>
           {tab === 'model' && (
             <>
               <SectionTitle>{t('settings.providerTitle')}</SectionTitle>
@@ -132,7 +151,26 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
                   {PRESET_OPTIONS.map((option) => <option key={option.id} value={option.id}>{presetLabel(option, lang)}</option>)}
                 </select>
               </Field>
-              {isMock && <MockNotice />}
+              {isMock && (
+                <>
+                  <MockNotice />
+                  {/* 离线演示这个页签里本来没有填 Key 的入口，提示却说"填入 API Key 后即可"：
+                      给一条直接切到自定义服务商的路，不用先回上面去挑下拉 */}
+                  <div className="settings-actions">
+                    <button type="button" className="btn btn-primary" data-testid="settings-to-custom" onClick={() => {
+                      const next = presetById('custom')
+                      save({ preset: next.id, baseUrl: next.baseUrl || settings.baseUrl, model: next.model || settings.model })
+                      setTestResult(null)
+                    }}>
+                      {t('settings.switchToCustom')}
+                    </button>
+                    <span className="settings-note">{t('settings.switchToCustomHint')}</span>
+                  </div>
+                  <button type="button" className="btn btn-ghost settings-import" onClick={() => { void importExisting() }}>
+                    {t('settings.importConfig')}
+                  </button>
+                </>
+              )}
               {!isMock && (
                 <>
                   <Field label={t('settings.baseUrl')} hint={t('settings.baseUrlHint')}>
