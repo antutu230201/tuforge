@@ -159,7 +159,7 @@ export function CostPanel({ onClose, onToast, prefs, onUpdatePrefs }: { onClose:
       <DiscountCard discount={summary?.discount ?? null} />
       <div className="section-title"><span>{t('common.costButler')}</span></div>
       <p className="cost-muted">
-        {t('cost.butlerBodyBefore')}<code>npx</code>{t('cost.butlerBodyAfter')}
+        {t('cost.butlerBody')}
       </p>
       <button type="button" className="btn" data-testid="cost-install-mcp" onClick={() => { void installMcp() }}>
         <Wallet size={14} />{t('common.costButlerToMcp')}
