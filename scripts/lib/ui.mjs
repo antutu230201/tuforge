@@ -115,10 +115,15 @@ export async function withFocus(ctx, run) {
 export async function captureSaveDialog(app) {
   const dir = mkdtempSync(join(tmpdir(), 'tuforge-dl-'))
   await app.evaluate(({ dialog }, folder) => {
-    dialog.showSaveDialog = async (...args) => {
+    const stub = async (...args) => {
       const options = args.at(-1) ?? {}
       const name = process.getBuiltinModule('node:path').basename(options.defaultPath ?? 'tuforge-任务.md')
       return { canceled: false, filePath: process.getBuiltinModule('node:path').join(folder, name) }
+    }
+    dialog.showSaveDialog = stub
+    // Windows 上直接赋值可能不生效（真对话框弹出来自动化就卡住）：没换上就强行定义
+    if (dialog.showSaveDialog !== stub) {
+      Object.defineProperty(dialog, 'showSaveDialog', { value: stub, writable: true, configurable: true })
     }
   }, dir)
   return dir
