@@ -76,6 +76,15 @@ export function shortenPath(path: string, max = 46): string {
 /** 数字变化时用的中文量词友好显示 */
 export const plural = (n: number, unit: string): string => `${n.toLocaleString('en-US')} ${unit}`
 
+/**
+ * 工作区是不是整块磁盘（D:\ / C: / 根目录）。
+ * 设成盘符根目录时 Agent 会去遍历整盘：慢、结果不可用，还容易把回收站里的旧文件当代码读。
+ */
+export const isWorkspaceRoot = (path: string): boolean => {
+  const value = path.trim()
+  return value === '/' || /^[a-zA-Z]:[\\/]?$/.test(value)
+}
+
 /** 一轮运行的耗时（秒），还没结束就按 now 算 */
 export function elapsedOf(startedAt: number | undefined, endedAt: number | undefined, now = Date.now()): number {
   if (!startedAt) return 0

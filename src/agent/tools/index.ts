@@ -8,7 +8,15 @@ import { killTree, spawnShell } from '../background'
 import type { BackgroundTasks } from '../background'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
-const IGNORED_DIRS = new Set(['node_modules', '.git', 'out', 'dist', '.next', '__pycache__', '.tuforge-checkpoints'])
+// 遍历时要跳过的目录：除了构建产物，还要挡住系统目录和回收站。
+// 工作区设成盘符根目录时（D:\），这些目录排在前面，grep 会一路读 dll、.pak 和回收站里的旧文件，
+// 一次探索就能把 2000 个文件的额度耗光，还返回一堆二进制乱码。
+const IGNORED_DIRS = new Set([
+  'node_modules', '.git', 'out', 'dist', '.next', '__pycache__', '.tuforge-checkpoints',
+  '$RECYCLE.BIN', 'System Volume Information', 'Recovery',
+  'Windows', 'Windows.old', 'Program Files', 'Program Files (x86)', 'ProgramData', 'AppData',
+  'venv', '.venv', '.cache', 'vendor', 'target'
+])
 
 export interface ToolOptions {
   /** 检查点备份目录；不传则放在工作区内的 .tuforge-checkpoints */
@@ -182,7 +190,10 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           if (hits.length >= 100) break
           if (args.glob && !f.endsWith(String(args.glob).replace('*', ''))) continue
           try {
-            const lines = (await readFile(join(workspace, f), 'utf8')).split('\n')
+            // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
+            const buf = await readFile(join(workspace, f))
+            if (buf.includes(0)) continue
+            const lines = buf.toString('utf8').split('\n')
             lines.forEach((l, i) => {
               if (pattern.test(l) && hits.length < 100) hits.push(`${f}:${i + 1}: ${l.trim()}`)
             })

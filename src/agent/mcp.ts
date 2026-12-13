@@ -12,6 +12,16 @@ interface McpServerConfig { command: string; args?: string[]; env?: Record<strin
 const connected = new Map<string, Promise<Tool[]>>()
 const clients = new Set<Client>()
 
+/**
+ * 连不上就跳过，别拖住整轮对话。
+ * 典型场景：配置里写的是 `npx -y 某个包`，没缓存时要先去 npm 拉包——网络一慢就是几十秒，
+ * 而这段等待发生在第一次模型请求之前，用户看到的就是"运行中"一直转圈。
+ * 超时的服务器在 RETRY_AFTER 内不再重试，免得每条消息都白等一次。
+ */
+const CONNECT_TIMEOUT = 6000
+const RETRY_AFTER = 5 * 60_000
+const failedAt = new Map<string, number>()
+
 export async function loadMcpTools(workspace: string): Promise<Tool[]> {
   const files = [join(homedir(), '.tuforge', 'mcp.json'), join(workspace, '.tuforge', 'mcp.json')]
   const servers: Record<string, McpServerConfig> = {}
@@ -23,10 +33,15 @@ export async function loadMcpTools(workspace: string): Promise<Tool[]> {
   const tools: Tool[] = []
   for (const [name, cfg] of Object.entries(servers)) {
     const key = `${resolve(workspace)}\n${name}\n${JSON.stringify(cfg)}`
+    const failed = failedAt.get(key)
+    if (failed && Date.now() - failed < RETRY_AFTER) continue
     let pending = connected.get(key)
     if (!pending) {
-      pending = connect(name, cfg).catch(() => {
-        connected.delete(key) // 连不上的不缓存，下次再试
+      pending = connect(name, cfg).catch((err: unknown) => {
+        // 记下失败时间，过一会儿再给机会；不缓存 promise 本身，免得永久卡在坏服务器上
+        failedAt.set(key, Date.now())
+        connected.delete(key)
+        console.warn(`[mcp] ${name} 不可用，本轮跳过：${err instanceof Error ? err.message : String(err)}`)
         return []
       })
       connected.set(key, pending)
@@ -46,18 +61,31 @@ export async function closeMcpClients(): Promise<void> {
 
 async function connect(name: string, cfg: McpServerConfig): Promise<Tool[]> {
   const client = new Client({ name: 'tuforge', version: '0.1.0' })
-  await client.connect(new StdioClientTransport({ command: cfg.command, args: cfg.args ?? [], env: { ...process.env, ...cfg.env } as Record<string, string> }))
-  clients.add(client)
-  const listed = await client.listTools()
-  return listed.tools.map((t) => ({
-    name: `mcp_${name}_${t.name}`,
-    description: `[MCP:${name}] ${t.description ?? t.name}`,
-    parameters: (t.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>,
-    requiresApproval: true,
-    execute: async (args) => {
-      const r = await client.callTool({ name: t.name, arguments: args })
-      const content = (r.content as Array<{ type: string; text?: string }>).map((c) => c.text ?? JSON.stringify(c)).join('\n')
-      return content || '(无输出)'
-    }
-  }))
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const transport = new StdioClientTransport({ command: cfg.command, args: cfg.args ?? [], env: { ...process.env, ...cfg.env } as Record<string, string> })
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${CONNECT_TIMEOUT / 1000} 秒内没能连上（命令：${cfg.command} ${(cfg.args ?? []).join(' ')}）`)), CONNECT_TIMEOUT)
+    })
+    await Promise.race([client.connect(transport), timeout])
+    clients.add(client)
+    const listed = await Promise.race([client.listTools(), timeout])
+    return listed.tools.map((t) => ({
+      name: `mcp_${name}_${t.name}`,
+      description: `[MCP:${name}] ${t.description ?? t.name}`,
+      parameters: (t.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>,
+      requiresApproval: true,
+      execute: async (args) => {
+        const r = await client.callTool({ name: t.name, arguments: args })
+        const content = (r.content as Array<{ type: string; text?: string }>).map((c) => c.text ?? JSON.stringify(c)).join('\n')
+        return content || '(无输出)'
+      }
+    }))
+  } catch (err) {
+    // 超时/连不上：把半启动的客户端关掉，避免留下一堆孤儿进程
+    await client.close().catch(() => {})
+    throw err
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }

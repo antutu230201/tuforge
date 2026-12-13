@@ -10,7 +10,7 @@ import { api, errorMessage } from './api'
 import {
   followUpsOf, initialThreadsState, isActiveThread, lastTurnStart, needsHistory, nextAttention, orderedThreads, threadsReducer
 } from './logic/threads'
-import { basename } from './logic/format'
+import { basename, isWorkspaceRoot } from './logic/format'
 import { shortcutsFor, matchShortcutWith, type ShortcutAction } from './logic/shortcuts'
 import { loadPinned, rememberWorkspace, savePinned, usePrefs } from './prefs'
 import { ChatView, ApprovalCard, EmptyState } from './components/ChatView'
@@ -110,6 +110,10 @@ export default function App(): React.JSX.Element {
       const previous = settingsRef.current?.workspace
       if (previous && previous !== patch.workspace) rememberWorkspace(previous)
       rememberWorkspace(patch.workspace)
+      // 整块磁盘当工作区：提前说清楚，别等 Agent 去扫全盘了才发现
+      if (isWorkspaceRoot(patch.workspace)) {
+        toastRef.current(trRef.current('app.workspaceRootWarning'), 'error')
+      }
     }
     return next
   }, [])

@@ -68,6 +68,10 @@ const STRINGS = {
   'app.rollbackBody': { zh: 'Agent 每次改文件前都会留一份备份。回滚会覆盖工作目录里之后的所有改动，包括你自己改的。', en: 'The agent keeps a backup before every file change. Rolling back overwrites all later changes in the working folder, including your own.' },
   'app.rollback': { zh: '回滚', en: 'Roll back' },
   'app.switchedTo': { zh: '已切换到 {name}', en: 'Switched to {name}' },
+  'app.workspaceRootWarning': {
+    zh: '工作区是整个磁盘：Agent 会去遍历全盘（连回收站里的旧文件都会读），又慢又容易跑偏。建议换成具体的项目目录。',
+    en: 'This workspace is a whole drive: the agent will walk the entire disk (including the recycle bin). Pick a specific project folder instead.'
+  },
 
   // ───────────── 侧栏 ─────────────
   'sidebar.newTask': { zh: '新任务', en: 'New task' },

@@ -4,6 +4,8 @@ dist
 .env
 *.log
 .DS_Store
-release
+release/
+release-v2/
+release-installer/
 screenshots/
 packages/*/dist/

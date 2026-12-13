@@ -29,6 +29,22 @@ export function textOf(content: Message['content']): string {
   return typeof content === 'string' ? content : (content.find((part) => part.type === 'text')?.text ?? '')
 }
 
+/**
+ * MCP 工具最多等这么久。
+ * 连接本身会继续在后台跑并缓存结果（下一条消息就能用上），这里只是不让它挡住第一次模型请求——
+ * 配置里写的是 `npx -y 某个包` 时，冷启动要先去 npm 下载，几十秒都可能，
+ * 而这段等待原本发生在首字之前，用户看到的就是"运行中"空转。
+ * Codex 的做法也是"连不上就先用内置工具继续"，不把启动失败变成对话失败。
+ */
+const MCP_WAIT_MS = 800
+
+async function waitMcpTools(workspace: string): Promise<Tool[]> {
+  return Promise.race([
+    loadMcpTools(workspace).catch(() => [] as Tool[]),
+    new Promise<Tool[]>((resolve) => setTimeout(() => resolve([]), MCP_WAIT_MS))
+  ])
+}
+
 export const SYSTEM_PROMPT = `你是 TuForge，一个桌面编程 agent。
 工作方式：先用 list_files / grep / read_file 了解代码，再用 edit_file 修改，最后用 run_command 跑测试验证。
 新建 JS 文件先看项目模块风格：没有 package.json、或 package.json 没写 "type": "module" 时，.js 按 CommonJS 加载，必须用 module.exports 导出（例如 module.exports = { greet }），不要用 ESM 的 export，写了会加载报错。写完用 node -e "require('./文件')" 或项目自己的测试验证能加载、函数能调用，再汇报完成。
@@ -454,7 +470,7 @@ export class RunManager {
     const readOnly = all.filter((t) => !t.requiresApproval)
     return [
       ...all,
-      ...(await loadMcpTools(workspace)),
+      ...(await waitMcpTools(workspace)),
       {
         name: 'spawn_agent',
         description: '派一个子 agent 独立完成子任务（只读调研类），返回其结论。适合并行探索。',
