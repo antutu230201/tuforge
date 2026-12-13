@@ -1,4 +1,5 @@
 import { readFile, readdir } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const MEMORY_FILES = ['AGENTS.md', 'CLAUDE.md', '.tuforge.md']
@@ -19,18 +20,24 @@ export async function loadProjectMemory(workspace: string): Promise<string> {
   }
   return ''
 }
-/** Skills：加载 .tuforge/skills 下的 SKILL.md 技能说明注入系统提示 */
-export async function loadSkills(workspace: string): Promise<string> {
-  try {
-    const dirs = await readdir(join(workspace, '.tuforge', 'skills'), { withFileTypes: true })
-    const parts: string[] = []
-    for (const d of dirs) {
-      if (!d.isDirectory()) continue
-      try {
-        const c = await readFile(join(workspace, '.tuforge', 'skills', d.name, 'SKILL.md'), 'utf8')
-        if (c.trim()) parts.push(`### 技能：${d.name}\n${c.slice(0, 3000)}`)
-      } catch { /* 无 SKILL.md 跳过 */ }
-    }
-    return parts.length ? `\n\n## 可用技能（Skills）\n${parts.join(String.fromCharCode(10,10))}` : ''
-  } catch { return '' }
+/**
+ * Skills：加载 ~/.tuforge/skills（插件市场装到这里，对所有项目生效）和
+ * 项目 .tuforge/skills 下的 SKILL.md 注入系统提示；项目里同名的覆盖全局的。
+ */
+export async function loadSkills(workspace: string, home: string = homedir()): Promise<string> {
+  const byName = new Map<string, string>()
+  for (const skillsDir of [join(home, '.tuforge', 'skills'), join(workspace, '.tuforge', 'skills')]) {
+    try {
+      const dirs = await readdir(skillsDir, { withFileTypes: true })
+      for (const d of dirs) {
+        if (!d.isDirectory()) continue
+        try {
+          const c = await readFile(join(skillsDir, d.name, 'SKILL.md'), 'utf8')
+          if (c.trim()) byName.set(d.name, c.slice(0, 3000))
+        } catch { /* 无 SKILL.md 跳过 */ }
+      }
+    } catch { /* 没有这个目录就跳过 */ }
+  }
+  const parts = [...byName.entries()].map(([name, content]) => `### 技能：${name}\n${content}`)
+  return parts.length ? `\n\n## 可用技能（Skills）\n${parts.join(String.fromCharCode(10, 10))}` : ''
 }
