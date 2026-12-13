@@ -1,9 +1,11 @@
 // 服务商预设。设置页、模型选择器、新手引导共用。
 import type { ReasoningEffort } from '../shared/types'
+import { t, type Language, type StringKey } from './i18n'
 
 export interface PresetOption {
   id: string
-  label: string
+  /** 名字的语言包键，界面显示用 presetLabel 按语言取 */
+  labelKey: StringKey
   baseUrl: string
   model: string
 }
@@ -11,30 +13,50 @@ export interface PresetOption {
 export const MOCK_PRESET = 'mock'
 
 export const PRESET_OPTIONS: PresetOption[] = [
-  { id: 'bailian', label: '阿里云百炼', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-1017' },
-  { id: 'deepseek', label: 'DeepSeek 官方', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  { id: 'xfyun', label: '讯飞星辰', baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2', model: 'spark-x2.6' },
-  { id: 'tokenrhythm', label: 'TokenRhythm', baseUrl: 'https://tokenrhythm.studio/v1', model: 'xing4.1-preview' },
-  { id: 'opencode-go', label: 'OpenCode Go', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' },
-  { id: MOCK_PRESET, label: '离线演示（无需 Key）', baseUrl: '', model: MOCK_PRESET },
-  { id: 'custom', label: '自定义（OpenAI 兼容接口）', baseUrl: '', model: '' }
+  { id: 'bailian', labelKey: 'preset.bailian', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'deepseek-v4.1-flash-1017' },
+  { id: 'deepseek', labelKey: 'preset.deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'xfyun', labelKey: 'preset.xfyun', baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2', model: 'spark-x2.6' },
+  { id: 'tokenrhythm', labelKey: 'preset.tokenrhythm', baseUrl: 'https://tokenrhythm.studio/v1', model: 'xing4.1-preview' },
+  { id: 'opencode-go', labelKey: 'preset.opencodeGo', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' },
+  { id: MOCK_PRESET, labelKey: 'preset.mock', baseUrl: '', model: MOCK_PRESET },
+  { id: 'custom', labelKey: 'preset.custom', baseUrl: '', model: '' }
 ]
+
+/** 服务商在当前界面语言下的名字 */
+export const presetLabel = (option: PresetOption, lang: Language = 'zh'): string => t(lang, option.labelKey)
 
 export const presetById = (id: string): PresetOption => PRESET_OPTIONS.find((p) => p.id === id) ?? PRESET_OPTIONS[PRESET_OPTIONS.length - 1]
 
 export interface EffortOption {
   value: ReasoningEffort | ''
+  /** 已按当前语言翻译好的名字和说明（见 effortOptionsFor） */
   label: string
   hint: string
+  labelKey: StringKey
+  hintKey: StringKey
+}
+
+interface EffortSpec {
+  value: ReasoningEffort | ''
+  labelKey: StringKey
+  hintKey: StringKey
 }
 
 /** 推理强度档位。留空 = 不发送这个参数，用服务商自己的默认值 */
-export const EFFORT_OPTIONS: EffortOption[] = [
-  { value: '', label: '默认', hint: '不发送推理强度参数，由服务商决定' },
-  { value: 'low', label: '低', hint: '想得少、回得快，适合简单改动和问答' },
-  { value: 'medium', label: '中', hint: '日常任务的平衡选择' },
-  { value: 'high', label: '高', hint: '多想一会儿再动手，适合复杂重构和排查' }
+const EFFORT_SPECS: EffortSpec[] = [
+  { value: '', labelKey: 'effort.default', hintKey: 'effort.defaultHint' },
+  { value: 'low', labelKey: 'effort.low', hintKey: 'effort.lowHint' },
+  { value: 'medium', labelKey: 'effort.medium', hintKey: 'effort.mediumHint' },
+  { value: 'high', labelKey: 'effort.high', hintKey: 'effort.highHint' }
 ]
 
-export const effortLabel = (value: ReasoningEffort | '' | undefined): string =>
-  EFFORT_OPTIONS.find((o) => o.value === (value ?? ''))?.label ?? '默认'
+/** 某个语言下的推理强度档位（label / hint 已翻译） */
+export const effortOptionsFor = (lang: Language = 'zh'): EffortOption[] =>
+  EFFORT_SPECS.map((option) => ({ ...option, label: t(lang, option.labelKey), hint: t(lang, option.hintKey) }))
+
+export const EFFORT_OPTIONS: EffortOption[] = effortOptionsFor('zh')
+
+export const effortLabel = (value: ReasoningEffort | '' | undefined, lang: Language = 'zh'): string => {
+  const option = EFFORT_SPECS.find((o) => o.value === (value ?? ''))
+  return option ? t(lang, option.labelKey) : t(lang, 'effort.default')
+}

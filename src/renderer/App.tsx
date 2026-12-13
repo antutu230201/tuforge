@@ -5,12 +5,13 @@ import type { ChatEvent, LegacyThread, Settings, WorkspaceInfo } from '../shared
 import { PLAN_PREFIX, stripPlanPrefix } from '../shared/title'
 import type { DiscountWindowInfo } from '../../packages/cost-mcp/src/core'
 import { parseCommand, type CommandAction } from './logic/commands'
+import { I18nProvider, makeT } from './i18n'
 import { api, errorMessage } from './api'
 import {
   followUpsOf, initialThreadsState, isActiveThread, lastTurnStart, needsHistory, nextAttention, orderedThreads, threadsReducer
 } from './logic/threads'
 import { basename } from './logic/format'
-import { SHORTCUTS, matchShortcut, type ShortcutAction } from './logic/shortcuts'
+import { shortcutsFor, matchShortcut, type ShortcutAction } from './logic/shortcuts'
 import { loadPinned, rememberWorkspace, savePinned, usePrefs } from './prefs'
 import { ChatView, ApprovalCard, EmptyState } from './components/ChatView'
 import { Composer } from './components/Composer'
@@ -65,6 +66,10 @@ async function importLegacyThreads(onDone: (count: number) => void): Promise<voi
 
 export default function App(): React.JSX.Element {
   const [prefs, updatePrefs] = usePrefs()
+  const tr = makeT(prefs.language)
+  // 回调里要用最新语言，但回调本身只注册一次
+  const trRef = useRef(tr)
+  trRef.current = tr
   const prefsRef = useRef(prefs)
   prefsRef.current = prefs
   const [settings, setSettings] = useState<Settings | null>(null)
@@ -137,7 +142,7 @@ export default function App(): React.JSX.Element {
         dispatch({ type: 'history', sessionId, messages })
       } catch (err) {
         // 读不到就当空的处理，不然这个线程会一直卡着不显示新内容
-        toastRef.current(`读取「${thread?.title ?? '任务'}」的历史失败：${errorMessage(err)}`, 'error')
+        toastRef.current(trRef.current('app.historyFailed', { title: thread?.title ?? trRef.current('common.task'), error: errorMessage(err) }), 'error')
         dispatch({ type: 'history', sessionId, messages: [] })
       } finally {
         loading.current.delete(sessionId)
@@ -161,7 +166,7 @@ export default function App(): React.JSX.Element {
     setBootError(null)
     let config: Settings
     try {
-      await importLegacyThreads((count) => toastRef.current(`已把老版本的 ${count} 个会话搬进任务列表`))
+      await importLegacyThreads((count) => toastRef.current(trRef.current('app.legacyImported', { count })))
       const [threadList, loaded] = await Promise.all([api().listThreads(), api().getSettings()])
       config = loaded
       dispatch({ type: 'boot', threads: threadList, pinned: loadPinned(), activeId: localStorage.getItem('tuforge-active') ?? '' })
@@ -318,7 +323,7 @@ export default function App(): React.JSX.Element {
     const deliver = async (message: string): Promise<void> => {
       const outgoing = prefsNow.planMode && !message.startsWith(PLAN_PREFIX) ? `${PLAN_PREFIX}${message}` : message
       if (isActiveThread(thread)) {
-        if (image) toastRef.current('任务运行中：排队的内容不带图片，这一轮结束后可以再发', 'info')
+        if (image) toastRef.current(trRef.current('app.queuedNoImage'), 'info')
         dispatch({ type: 'queue', followUp: { id: uid(), sessionId, text: outgoing } })
         setDraft('')
         return
@@ -326,7 +331,7 @@ export default function App(): React.JSX.Element {
       if (prefsNow.nightQueue && !inDiscount(discountRef.current)) {
         setNightQueued({ sessionId, text: outgoing })
         setDraft('')
-        toastRef.current('已排队：等到折扣时段自动发送')
+        toastRef.current(trRef.current('app.nightQueued'))
         return
       }
       setDraft('')
@@ -335,7 +340,7 @@ export default function App(): React.JSX.Element {
         window.dispatchEvent(new Event('tuforge:focus-input'))
       }
     }
-    const parsed = raw ? parseCommand(raw) : null
+    const parsed = raw ? parseCommand(raw, prefsRef.current.language) : null
     if (parsed) {
       const { command, args } = parsed
       if (command.action) { setDraft(''); await runCommand(command.action, args); return }
@@ -408,11 +413,9 @@ export default function App(): React.JSX.Element {
       const thread = stateRef.current.threads[sessionId]
       if (!thread) return
       const ok = await confirm({
-        title: '删除这个任务？',
-        body: thread.isolation === 'worktree'
-          ? '对话记录会删除。这个任务的工作树目录和分支会保留，之后可以在 Review 面板里合并或清理。'
-          : '对话记录会删除。Agent 已经改过的文件不受影响。',
-        okLabel: '删除',
+        title: tr('app.deleteTaskTitle'),
+        body: thread.isolation === 'worktree' ? tr('app.deleteTaskWorktreeBody') : tr('app.deleteTaskBody'),
+        okLabel: tr('common.delete'),
         danger: true
       })
       if (!ok) return
@@ -455,26 +458,26 @@ export default function App(): React.JSX.Element {
       if (!thread) return
       const lines = thread.items.map((item) => {
         switch (item.kind) {
-          case 'user': return `## 我\n\n${stripPlanPrefix(item.text)}`
+          case 'user': return tr('app.exportMe', { text: stripPlanPrefix(item.text) })
           case 'assistant': return `## TuForge\n\n${item.text}`
-          case 'tool': return `> 工具 ${item.name}：${item.output ?? ''}`.slice(0, 600)
-          case 'error': return `> 出错：${item.text}`
+          case 'tool': return tr('app.exportTool', { name: item.name, output: item.output ?? '' }).slice(0, 600)
+          case 'error': return tr('app.exportError', { text: item.text })
           default: return ''
         }
       }).filter(Boolean)
       // 走主进程的保存对话框：blob 下载的中文文件名在 Linux 下会丢，存下来叫 "download"
-      const filename = `tuforge-${thread.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40) || '任务'}.md`
+      const filename = `tuforge-${thread.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 40) || tr('app.exportFallbackName')}.md`
       void api().exportFile(filename, `# ${thread.title}\n\n${lines.join('\n\n')}\n`).then(
-        (path) => { if (path) toastRef.current(`已导出到 ${path}`, 'success') },
-        (err: unknown) => toastRef.current(`导出失败：${errorMessage(err)}`, 'error')
+        (path) => { if (path) toastRef.current(tr('app.exportedTo', { path }), 'success') },
+        (err: unknown) => toastRef.current(tr('app.exportFailed', { error: errorMessage(err) }), 'error')
       )
     },
     restoreCheckpoint: async (): Promise<void> => {
       const state = stateRef.current
       const ok = await confirm({
-        title: '把文件回滚到最近一次检查点？',
-        body: 'Agent 每次改文件前都会留一份备份。回滚会覆盖工作目录里之后的所有改动，包括你自己改的。',
-        okLabel: '回滚',
+        title: tr('app.rollbackTitle'),
+        body: tr('app.rollbackBody'),
+        okLabel: tr('app.rollback'),
         danger: true
       })
       if (!ok) return
@@ -485,7 +488,7 @@ export default function App(): React.JSX.Element {
         const dir = await api().pickWorkspace()
         if (dir) {
           await saveSettings({ workspace: dir })
-          toastRef.current(`已切换到 ${basename(dir)}`, 'success')
+          toastRef.current(tr('app.switchedTo', { name: basename(dir) }), 'success')
         }
       } catch (err) { toastRef.current(errorMessage(err), 'error') }
     },
@@ -570,7 +573,7 @@ export default function App(): React.JSX.Element {
   const panelRef = useRef(panel)
   panelRef.current = panel
 
-  const appCommands: AppCommand[] = SHORTCUTS.filter((item) => item.group === '全局' || item.group === '面板').map((item) => ({
+  const appCommands: AppCommand[] = shortcutsFor(prefs.language).filter((item) => item.groupId === 'global' || item.groupId === 'panels').map((item) => ({
     id: item.action,
     label: item.label,
     hint: item.keys,
@@ -596,12 +599,12 @@ export default function App(): React.JSX.Element {
       <div className="boot">
         {bootError ? (
           <div className="boot-error" role="alert" data-testid="boot-error">
-            <b>没能启动起来</b>
+            <b>{tr('app.bootFailed')}</b>
             <p>{bootError}</p>
-            <button type="button" className="btn btn-primary" data-testid="boot-retry" onClick={() => { void boot() }}>重试</button>
+            <button type="button" className="btn btn-primary" data-testid="boot-retry" onClick={() => { void boot() }}>{tr('common.retry')}</button>
           </div>
         ) : (
-          <><span className="logo-mark">T</span><span>正在启动…</span></>
+          <><span className="logo-mark">T</span><span>{tr('app.booting')}</span></>
         )}
       </div>
     )
@@ -611,6 +614,7 @@ export default function App(): React.JSX.Element {
   const runningCount = list.filter((thread) => isActiveThread(thread)).length
 
   return (
+    <I18nProvider lang={prefs.language}>
     <div className={`app ${prefs.sidebarCollapsed ? 'app-sidebar-collapsed' : ''}`}>
       <Sidebar
         threads={list}
@@ -623,7 +627,6 @@ export default function App(): React.JSX.Element {
         onSwitchWorkspace={actions.switchWorkspace}
         automationCount={automationCount}
         runningCount={runningCount}
-        language={prefs.language}
         onOpenAutomations={() => setPanel('automations')}
         costToday={costToday}
         costLoaded={costLoaded}
@@ -676,7 +679,6 @@ export default function App(): React.JSX.Element {
               isolationLocked={!active.draft}
               onIsolationChange={(mode) => updatePrefs({ isolation: mode })}
               settings={settings}
-              language={prefs.language}
               onSaveSettings={saveSettings}
               planMode={prefs.planMode}
               onPlanMode={(next) => updatePrefs({ planMode: next })}
@@ -692,14 +694,14 @@ export default function App(): React.JSX.Element {
             {nightQueued?.sessionId === active.id && (
               <div className="night-queued" data-testid="night-queued">
                 <MoonStar size={14} />
-                <span>已排队：等到折扣时段自动发送</span>
-                <button type="button" className="btn btn-ghost" onClick={actions.sendNightQueued}>现在就发</button>
-                <button type="button" className="btn btn-ghost" onClick={actions.cancelNightQueued}>取消排队</button>
+                <span>{tr('app.nightQueued')}</span>
+                <button type="button" className="btn btn-ghost" onClick={actions.sendNightQueued}>{tr('app.sendNow')}</button>
+                <button type="button" className="btn btn-ghost" onClick={actions.cancelNightQueued}>{tr('app.cancelQueue')}</button>
               </div>
             )}
           </>
         ) : (
-          <div className="main-empty">选一个任务，或者新建一个</div>
+          <div className="main-empty">{tr('app.pickOrCreate')}</div>
         )}
       </main>
       {panel && active && (
@@ -745,5 +747,6 @@ export default function App(): React.JSX.Element {
       {confirmDialog}
       <ToastViewport items={toasts} onDismiss={dismiss} />
     </div>
+    </I18nProvider>
   )
 }

@@ -1,7 +1,7 @@
 // 只跟这台电脑的界面有关的偏好：存在浏览器本地，不进应用数据目录
 import { useCallback, useEffect, useState } from 'react'
 import type { IsolationMode } from '../shared/types'
-import type { Language } from './i18n'
+import { t, type Language, type StringKey } from './i18n'
 
 export interface Prefs {
   /** 侧栏是否收起 */
@@ -25,14 +25,17 @@ export interface Prefs {
 }
 
 export const THEMES = [
-  { id: 'light', label: '浅色', swatch: 'linear-gradient(135deg,#ffffff 55%,#0d0d0d 55%)' },
-  { id: 'dark', label: '深色', swatch: 'linear-gradient(135deg,#212121 55%,#ececec 55%)' },
-  { id: 'system', label: '跟随系统', swatch: 'linear-gradient(90deg,#ffffff 50%,#212121 50%)' },
-  { id: 'green', label: '护眼绿', swatch: 'linear-gradient(135deg,#eef4ea 55%,#5b8c5a 55%)' },
-  { id: 'cyber', label: '赛博紫', swatch: 'linear-gradient(135deg,#17122b 55%,#a855f7 55%)' },
-  { id: 'classic', label: '经典蓝', swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' },
-  { id: 'aurora', label: '炫彩极光', swatch: 'linear-gradient(135deg,#667eea,#764ba2,#f093fb,#4facfe)' }
+  { id: 'light', labelKey: 'theme.light' as StringKey, swatch: 'linear-gradient(135deg,#ffffff 55%,#0d0d0d 55%)' },
+  { id: 'dark', labelKey: 'theme.dark' as StringKey, swatch: 'linear-gradient(135deg,#212121 55%,#ececec 55%)' },
+  { id: 'system', labelKey: 'theme.system' as StringKey, swatch: 'linear-gradient(90deg,#ffffff 50%,#212121 50%)' },
+  { id: 'green', labelKey: 'theme.green' as StringKey, swatch: 'linear-gradient(135deg,#eef4ea 55%,#5b8c5a 55%)' },
+  { id: 'cyber', labelKey: 'theme.cyber' as StringKey, swatch: 'linear-gradient(135deg,#17122b 55%,#a855f7 55%)' },
+  { id: 'classic', labelKey: 'theme.classic' as StringKey, swatch: 'linear-gradient(135deg,#eef4fb 55%,#2b7cd3 55%)' },
+  { id: 'aurora', labelKey: 'theme.aurora' as StringKey, swatch: 'linear-gradient(135deg,#667eea,#764ba2,#f093fb,#4facfe)' }
 ] as const
+
+/** 主题在当前界面语言下的名字 */
+export const themeLabel = (theme: (typeof THEMES)[number], lang: Language = 'zh'): string => t(lang, theme.labelKey)
 
 const KEY = 'tuforge-prefs'
 const LEGACY: Record<string, string> = { theme: 'tuforge-theme', fontSize: 'tuforge-font', onboarded: 'tuforge-onboarded' }
@@ -127,8 +130,9 @@ export function usePrefs(): [Prefs, (patch: Partial<Prefs>) => void] {
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
     mq.addEventListener('change', apply)
     document.documentElement.style.setProperty('--chat-font', `${prefs.fontSize}px`)
+    document.documentElement.lang = prefs.language === 'en' ? 'en' : 'zh-CN'
     return () => mq.removeEventListener('change', apply)
-  }, [prefs.theme, prefs.fontSize])
+  }, [prefs.theme, prefs.fontSize, prefs.language])
   const update = useCallback((patch: Partial<Prefs>) => setPrefs((prev) => ({ ...prev, ...patch })), [])
   return [prefs, update]
 }
