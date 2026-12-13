@@ -11,10 +11,11 @@ import {
   followUpsOf, initialThreadsState, isActiveThread, lastTurnStart, needsHistory, nextAttention, orderedThreads, threadsReducer
 } from './logic/threads'
 import { basename } from './logic/format'
-import { shortcutsFor, matchShortcut, type ShortcutAction } from './logic/shortcuts'
+import { shortcutsFor, matchShortcutWith, type ShortcutAction } from './logic/shortcuts'
 import { loadPinned, rememberWorkspace, savePinned, usePrefs } from './prefs'
 import { ChatView, ApprovalCard, EmptyState } from './components/ChatView'
 import { Composer } from './components/Composer'
+import { ParallelCompare } from './components/ParallelCompare'
 import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
 import { PanelHost } from './components/PanelHost'
@@ -260,7 +261,7 @@ export default function App(): React.JSX.Element {
   // ───────────── 发送 ─────────────
   const sending = useRef(new Set<string>())
   /** 真正把一条消息交给主进程。fallbackText：没发出去时放回输入框的原话 */
-  const sendMessage = useCallback(async (sessionId: string, text: string, image?: string, fallbackText = text): Promise<boolean> => {
+  const sendMessage = useCallback(async (sessionId: string, text: string, image?: string, fallbackText = text, extra?: { model?: string; parallelGroupId?: string; isolation?: 'local' | 'worktree' }): Promise<boolean> => {
     const thread = stateRef.current.threads[sessionId]
     if (!thread || (!text.trim() && !image) || sending.current.has(sessionId)) return false
     sending.current.add(sessionId)
@@ -270,8 +271,10 @@ export default function App(): React.JSX.Element {
       dispatch({ type: 'sent', sessionId, text, image })
       try {
         await api().sendChat(sessionId, text, image, {
-          isolation: thread.draft ? prefsRef.current.isolation : undefined,
-          title: thread.customTitle ? thread.title : undefined
+          isolation: extra?.isolation ?? (thread.draft ? prefsRef.current.isolation : undefined),
+          title: thread.customTitle ? thread.title : undefined,
+          model: extra?.model,
+          parallelGroupId: extra?.parallelGroupId
         })
         return true
       } catch (err) {
@@ -497,6 +500,35 @@ export default function App(): React.JSX.Element {
       const target = nextAttention(stateRef.current)
       if (target) dispatch({ type: 'select', sessionId: target.id })
     },
+    parallelDispatch: (models: string[]): void => {
+      const state = stateRef.current
+      const text = (drafts[state.activeId] ?? '').trim()
+      if (!text || models.length < 2) return
+      const groupId = uid()
+      const ids = models.map(() => crypto.randomUUID())
+      ids.forEach((id, i) => dispatch({ type: 'create', id, model: models[i], parallelGroupId: groupId, select: i === 0 }))
+      setDrafts((prev) => ({ ...prev, [state.activeId]: '' }))
+      toastRef.current(tr('parallel.dispatched', { count: models.length }), 'success')
+      // 每个模型一个新线程、独立工作树，并行跑
+      // 等新线程进状态再发，不然 sendMessage 找不到线程
+      setTimeout(() => {
+        ids.forEach((id, i) => {
+          void sendMessage(id, text, undefined, text, { model: models[i], parallelGroupId: groupId, isolation: 'worktree' })
+        })
+      }, 60)
+    },
+    mergeParallel: async (sessionId: string): Promise<void> => {
+      try {
+        // 一键合并：先把这个方案工作树里的改动全部暂存并提交，再合并回主分支
+        const thread = stateRef.current.threads[sessionId]
+        await api().reviewAll(sessionId, 'stage')
+        await api().reviewCommit(sessionId, `并行方案${thread?.model ? `（${thread.model}）` : ''}：${thread?.title ?? ''}`.slice(0, 72)).catch(() => null)
+        const result = await api().reviewMerge(sessionId)
+        toastRef.current(tr('parallel.merged', { target: result.target }), 'success')
+      } catch (err) {
+        toastRef.current(tr('parallel.mergeFailed', { error: errorMessage(err) }), 'error')
+      }
+    },
     togglePanel: (target: Panel): void => setPanel((current) => (current === target ? null : target)),
     openModelPicker: (): void => { window.dispatchEvent(new Event('tuforge:open-model')) },
     toggleTheme: (): void => {
@@ -553,7 +585,7 @@ export default function App(): React.JSX.Element {
         if (isActiveThread(state.threads[state.activeId])) void actionsRef.current.stop()
         return
       }
-      const action = matchShortcut(event)
+      const action = matchShortcutWith(event, prefsRef.current.shortcutOverrides)
       if (action) {
         event.preventDefault()
         shortcutRun.current(action)
@@ -573,7 +605,7 @@ export default function App(): React.JSX.Element {
   const panelRef = useRef(panel)
   panelRef.current = panel
 
-  const appCommands: AppCommand[] = shortcutsFor(prefs.language).filter((item) => item.groupId === 'global' || item.groupId === 'panels').map((item) => ({
+  const appCommands: AppCommand[] = shortcutsFor(prefs.language, prefs.shortcutOverrides).filter((item) => item.groupId === 'global' || item.groupId === 'panels').map((item) => ({
     id: item.action,
     label: item.label,
     hint: item.keys,
@@ -667,6 +699,9 @@ export default function App(): React.JSX.Element {
             >
               {approval && <ApprovalCard approval={approval} onRespond={(ok) => { void actions.respond(ok) }} />}
             </ChatView>
+            <ParallelCompare threads={list} active={active}
+              onSelect={(sessionId) => dispatch({ type: 'select', sessionId })}
+              onMerge={(sessionId) => { void actions.mergeParallel(sessionId) }} />
             <Composer
               value={drafts[active.id] ?? ''}
               onChange={(value) => setDrafts((prev) => ({ ...prev, [active.id]: value }))}
@@ -690,6 +725,10 @@ export default function App(): React.JSX.Element {
               onOpenAutomations={() => setPanel('automations')}
               onToast={toast}
               onApproval={approval ? (ok) => { void actions.respond(ok) } : undefined}
+              onParallel={actions.parallelDispatch}
+              customTemplates={prefs.customTemplates}
+              onSaveTemplate={(name, text) => updatePrefs({ customTemplates: [...prefs.customTemplates.filter((tpl) => tpl.name !== name), { id: uid(), name, text }] })}
+              onDeleteTemplate={(id) => updatePrefs({ customTemplates: prefs.customTemplates.filter((tpl) => tpl.id !== id) })}
             />
             {nightQueued?.sessionId === active.id && (
               <div className="night-queued" data-testid="night-queued">
@@ -713,6 +752,7 @@ export default function App(): React.JSX.Element {
               thread={active}
               settings={settings}
               prefs={prefs}
+              onUpdatePrefs={updatePrefs}
               browserRequest={browserRequest}
               automationSeed={automationSeed}
               onClose={() => setPanel(null)}

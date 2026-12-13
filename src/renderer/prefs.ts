@@ -2,6 +2,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { IsolationMode } from '../shared/types'
 import { t, type Language, type StringKey } from './i18n'
+import type { QuotaPlan } from './logic/quota'
+import { defaultQuotaPlans } from './logic/quota'
+import type { TaskTemplate } from './logic/templates'
+import { sanitizeTemplates } from './logic/templates'
+import type { ShortcutOverrides } from './logic/shortcuts'
 
 export interface Prefs {
   /** 侧栏是否收起 */
@@ -22,6 +27,12 @@ export interface Prefs {
   nightQueue: boolean
   /** 界面语言，默认中文 */
   language: Language
+  /** 额度面板里手填的各家总量/已用 */
+  quotaPlans: QuotaPlan[]
+  /** 用户自定义任务模板 */
+  customTemplates: TaskTemplate[]
+  /** 用户改过的快捷键 */
+  shortcutOverrides: ShortcutOverrides
 }
 
 export const THEMES = [
@@ -49,7 +60,10 @@ const DEFAULTS: Prefs = {
   onboarded: false,
   planMode: false,
   nightQueue: false,
-  language: 'zh'
+  language: 'zh',
+  quotaPlans: defaultQuotaPlans(),
+  customTemplates: [],
+  shortcutOverrides: {}
 }
 
 /** 把旧版本分开存的几个键并进来，只并一次 */
@@ -71,6 +85,9 @@ export function loadPrefs(): Prefs {
     const saved = JSON.parse(raw) as Partial<Prefs>
     const merged = { ...DEFAULTS, ...saved }
     if (!THEMES.some((t) => t.id === merged.theme)) merged.theme = DEFAULTS.theme
+    if (!Array.isArray(merged.quotaPlans) || !merged.quotaPlans.length) merged.quotaPlans = defaultQuotaPlans()
+    merged.customTemplates = sanitizeTemplates(merged.customTemplates)
+    if (!merged.shortcutOverrides || typeof merged.shortcutOverrides !== 'object') merged.shortcutOverrides = {}
     return merged
   } catch {
     return { ...DEFAULTS }
