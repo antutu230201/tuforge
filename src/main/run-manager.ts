@@ -14,7 +14,7 @@ import { MockProvider, MOCK_ID } from '../agent/providers/mock'
 import { OpenAICompatProvider } from '../agent/providers/openai-compat'
 import { createTools } from '../agent/tools'
 import type { Message, ModelProvider, Tool, ToolCall, Usage } from '../agent/types'
-import { builtinMcpOverrides } from './mcp-local'
+import { builtinMcpOverrides, mcpEnabled } from './mcp-local'
 import { createWorktree, slugify } from '../agent/worktree'
 import { recordUsage } from '../../packages/cost-mcp/src/core'
 import { defaultLedgerFile, loadLedger, saveLedger } from '../../packages/cost-mcp/src/store'
@@ -40,6 +40,8 @@ export function textOf(content: Message['content']): string {
 const MCP_WAIT_MS = 800
 
 async function waitMcpTools(workspace: string): Promise<Tool[]> {
+  // 单元测试跑在纯 node 里：没有 Electron，也不该真去拉起 MCP 子进程（会去碰用户真实的 mcp.json）
+  if (!mcpEnabled()) return []
   return Promise.race([
     loadMcpTools(workspace, builtinMcpOverrides()).catch(() => [] as Tool[]),
     new Promise<Tool[]>((resolve) => setTimeout(() => resolve([]), MCP_WAIT_MS))
