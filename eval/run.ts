@@ -49,7 +49,7 @@ async function main(): Promise<void> {
       await runAgent(
         { provider, tools: createTools(workspace), maxSteps: 15, approve: async () => true },
         [
-          { role: 'system', content: '你是 TuForge 编程 agent。先查看文件再修改，改完跑命令验证。新建 JS 文件先看项目模块风格：没有 package.json、或 package.json 没写 "type": "module" 时，.js 按 CommonJS 加载，必须用 module.exports 导出（例如 module.exports = { greet }），不要用 ESM 的 export，写了会加载报错。写完用 node -e "require('./文件')" 或项目自己的测试验证能加载、函数能调用，再汇报完成。' },
+          { role: 'system', content: '你是 TuForge 编程 agent。先查看文件再修改，改完跑命令验证。新建 JS 文件先看项目模块风格：没有 package.json、或 package.json 没写 "type": "module" 时，.js 按 CommonJS 加载，必须用 module.exports 导出（例如 module.exports = { greet }），不要用 ESM 的 export，写了会加载报错。写完用 node -e \'require("./文件")\' 或项目自己的测试验证能加载、函数能调用，再汇报完成。' },
           { role: 'user', content: task.prompt }
         ],
         (e) => {
