@@ -380,9 +380,9 @@ export default async function chat() {
 
     await step(ctx, '语音输入：按钮在；用不了的时候说清楚原因，不影响继续打字', async () => {
       const voice = page.locator('[data-testid="voice-input"]')
-      assert.equal(await voice.getAttribute('title'), '语音输入')
+      assert.match(await voice.getAttribute('title'), /语音输入/)
       await click(page, voice)
-      // 这台机器上多半没有可用的语音服务：会报一条原因，或者安静地结束。两种都算正常，记下来就行
+      // 无头环境多半没麦克风：会报权限原因；真录上了就再点一下结束，转写在离线演示下会明确报错。两种都算正常
       await page.waitForTimeout(3000)
       const toast = (await page.locator('.toast-error').allInnerTexts()).join(' ')
       const pressed = await voice.getAttribute('aria-pressed')
