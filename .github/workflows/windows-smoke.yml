@@ -1,0 +1,99 @@
+name: Windows 安装冒烟测试
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: 下载最新 Release 的 Windows 安装包
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path smoke | Out-Null
+          gh release download --repo antutu230201/tuforge --pattern 'TuForge Setup *.exe' --dir smoke
+          $installer = Get-ChildItem smoke -Filter '*.exe' | Select-Object -First 1
+          if (-not $installer) { throw '未下载到 TuForge Setup 安装包' }
+          Write-Host "安装包: $($installer.FullName) 大小: $($installer.Length) 字节"
+          "INSTALLER=$($installer.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 静默安装
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $p = Start-Process -FilePath $env:INSTALLER -ArgumentList '/S' -Wait -PassThru
+          Write-Host "安装器退出码: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw "静默安装失败，退出码 $($p.ExitCode)" }
+
+      - name: 检查安装目录
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            "$env:LOCALAPPDATA\Programs\TuForge\TuForge.exe",
+            "$env:ProgramFiles\TuForge\TuForge.exe",
+            "${env:ProgramFiles(x86)}\TuForge\TuForge.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            Write-Host '常见路径未找到，搜索 LOCALAPPDATA 和 Program Files:'
+            Get-ChildItem $env:LOCALAPPDATA\Programs -Recurse -Filter 'TuForge.exe' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+            throw '安装后未找到 TuForge.exe'
+          }
+          Write-Host "已安装: $exe"
+          "TUFORGE_EXE=$exe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: 启动应用并检查进程与数据目录
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $proc = Start-Process -FilePath $env:TUFORGE_EXE -PassThru
+          Write-Host "启动进程 PID: $($proc.Id)"
+          Start-Sleep -Seconds 15
+          $alive = Get-Process -Name 'TuForge' -ErrorAction SilentlyContinue
+          if (-not $alive) { throw '启动 15 秒后 TuForge 进程不存在（已崩溃或退出）' }
+          Write-Host "进程存活: $($alive.Count) 个"
+          $dataDir = "$env:APPDATA\tuforge"
+          if (-not (Test-Path $dataDir)) { throw "数据目录未创建: $dataDir" }
+          Write-Host "数据目录已创建: $dataDir"
+          Get-ChildItem $dataDir | ForEach-Object { Write-Host "  $($_.Name)" }
+
+      - name: 截图
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          New-Item -ItemType Directory -Force -Path smoke | Out-Null
+          $bitmap.Save("$PWD\smoke\windows-smoke.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose()
+          $bitmap.Dispose()
+          Write-Host '截图已保存 smoke/windows-smoke.png'
+
+      - name: 上传截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-screenshot
+          path: smoke/windows-smoke.png
+          if-no-files-found: warn
+
+      - name: 结束进程
+        if: always()
+        shell: pwsh
+        run: |
+          Stop-Process -Name 'TuForge' -Force -ErrorAction SilentlyContinue
+          Write-Host '已结束 TuForge 进程'
