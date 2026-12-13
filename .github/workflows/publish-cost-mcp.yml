@@ -5,6 +5,7 @@ name: Publish cost-butler-mcp
 on:
   push:
     tags: ['cost-mcp-v*']
+  workflow_dispatch: {}
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -19,6 +20,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:cost-mcp
+      - run: npm test
       - run: npm publish --access public
         working-directory: packages/cost-mcp
         env:
