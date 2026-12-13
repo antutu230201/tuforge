@@ -20,7 +20,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path smoke | Out-Null
-          gh release download --repo antutu230201/tuforge --pattern 'TuForge Setup *.exe' --dir smoke
+          gh release download --repo antutu230201/tuforge --pattern '*.exe' --dir smoke
           $installer = Get-ChildItem smoke -Filter '*.exe' | Select-Object -First 1
           if (-not $installer) { throw '未下载到 TuForge Setup 安装包' }
           Write-Host "安装包: $($installer.FullName) 大小: $($installer.Length) 字节"
