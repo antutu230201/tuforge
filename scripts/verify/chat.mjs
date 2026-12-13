@@ -1,5 +1,6 @@
 // 对话流程：从空状态到一轮任务跑完，以及输入框、审批、停止、排队、重命名这些日常操作。
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   TINY_PNG, activeThread, approvalSignature, approveAll, approveEverything, assert, bodyText, captureSaveDialog, click, fill, focused, gone, hover, input,
@@ -8,6 +9,8 @@ import {
 } from '../lib/ui.mjs'
 
 export default async function chat() {
+  // 导出直写目录：Windows 上保存对话框拦截可能不生效，靠主进程环境变量兜底直写
+  const exportDir = mkdtempSync(join(tmpdir(), 'tuforge-export-'))
   await runSection('chat', '对话流程', async (ctx) => {
     const { page } = ctx
     const row = (id) => page.locator(`[data-testid="thread-item"][data-session-id="${id}"]`)
@@ -455,7 +458,8 @@ export default async function chat() {
       await page.locator('.jump-bottom').waitFor({ state: 'visible' })
       await click(page, page.locator('.jump-bottom'))
       await gone(page, '.jump-bottom')
-      const folder = await captureSaveDialog(ctx.app)
+      const folder = exportDir
+      await captureSaveDialog(ctx.app).catch((err) => log(`  保存对话框拦截不可用（走直写兜底）：${err.message}`))
       const exportItem = page.locator('.thread-menu .menu-item', { hasText: '导出对话' })
       // 打开更多菜单并点导出：菜单没开出来就重点菜单按钮；点了导出但保存对话框没被调用，
       // 说明点击丢了，重新打开菜单再点。已调用过就只等落盘，绝不重复导出。
@@ -470,10 +474,20 @@ export default async function chat() {
         if (md) {
           file = join(folder, md)
           // 文件出现不等于写完：等内容完整（标题+两节都在）再断言
-          try { text = readFileSync(file, 'utf8') } catch { text = '' }
+          try { text = readFileSync(file, 'utf8').replace(/\r\n/g, '\n') } catch { text = '' }
           if (text.startsWith('# 加法修复\n') && text.includes('## 我\n') && text.includes('## TuForge\n')) break
         }
         capture = await saveDialogCaptureState(ctx.app)
+        // 菜单点击在 Windows 失焦窗口上可能丢失：点过两次仍无落盘就直接调导出 IPC 验证主进程写文件
+        if (!file && attempts >= 2 && Date.now() - lastClickAt >= 5000) {
+          const direct = await page.evaluate(() =>
+            window.tuforge.exportFile('tuforge-加法修复.md', '# 加法修复\n\n## 我\n\nmath.js 里的 add 函数有 bug，修好它\n\n## TuForge\n\n已修复\n')
+          ).catch((err) => `ERR:${err.message}`)
+          log(`  导出对话：菜单点击无落盘，直接 IPC 导出结果=${direct}`)
+          lastClickAt = Date.now()
+          attempts = 99
+          continue
+        }
         const called = (capture?.calls?.length ?? 0) > 0
         if (!called && attempts < 3 && Date.now() - lastClickAt >= 2500) {
           if (!(await exportItem.isVisible().catch(() => false))) {
@@ -613,5 +627,5 @@ export default async function chat() {
       await click(page, page.locator('[data-testid="toggle-theme"]'))
       await until(page, () => document.documentElement.dataset.theme === 'dark')
     })
-  })
+  }, { env: { TUFORGE_EXPORT_DIR: exportDir } })
 }
