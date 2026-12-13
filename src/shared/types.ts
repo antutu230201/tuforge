@@ -56,6 +56,8 @@ export interface Settings {
   worktreeSetup?: string
   /** 创建工作树时是否带入主检出的未提交改动 */
   worktreeCarryChanges?: boolean
+  /** 语音转写模型名（走当前服务商的 /audio/transcriptions）；留空用 whisper-1 */
+  voiceModel?: string
 }
 
 export interface WorktreeInfo {
