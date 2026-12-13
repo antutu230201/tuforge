@@ -2,6 +2,7 @@
 // 不依赖 React 和 Electron，组件只负责把这些项画出来。
 import type { ChatEvent, CostInfo } from '../../shared/types'
 import type { Message, Usage } from '../../agent/types'
+import { t, type Language, type StringKey, type TParams } from '../i18n'
 
 /**
  * 工具调用的进展：
@@ -31,7 +32,7 @@ export type ChatItem =
   /** 任务计划清单。线程里只有一张，每次 update_plan 都更新它 */
   | { kind: 'plan'; id: string; steps: PlanStep[] }
   /** 系统提示："已创建工作树""上下文已压缩"之类 */
-  | { kind: 'notice'; id: string; text: string }
+  | { kind: 'notice'; id: string; text: string; messageKey?: StringKey; messageParams?: TParams }
   | { kind: 'error'; id: string; text: string }
   | { kind: 'usage'; id: string; usage: Usage; cost: CostInfo; seconds?: number }
   /** 上下文压缩后，较早的对话被换成的一条备忘 */
@@ -198,7 +199,7 @@ export function applyEvent(items: ChatItem[], event: ChatEvent): ChatItem[] {
     case 'error':
       return [...items, { kind: 'error', id: nextId('e'), text: event.message }]
     case 'compacted':
-      return [...items, { kind: 'notice', id: nextId('n'), text: `上下文已压缩：约 ${event.before} → ${event.after} tokens（较早的工具输出被截断或换成摘要）` }]
+      return [...items, { kind: 'notice', id: nextId('n'), text: t('zh', 'chat.compacted', { before: event.before, after: event.after }), messageKey: 'chat.compacted', messageParams: { before: event.before, after: event.after } }]
     case 'usage':
       return [...items, { kind: 'usage', id: nextId('c'), usage: event.usage, cost: event.cost }]
     case 'status':
@@ -230,27 +231,28 @@ function settle(items: ChatItem[], finished: boolean): ChatItem[] {
 
 export const isActive = (status: string | undefined): boolean => status === 'running' || status === 'awaiting'
 
-const TOOL_LABELS: Record<string, string> = {
-  list_files: '列出文件',
-  read_file: '读取文件',
-  grep: '搜索',
-  edit_file: '修改文件',
-  write_file: '写入文件',
-  git_status: '查看 Git 状态',
-  git_diff: '查看改动',
-  run_command: '运行命令',
-  read_output: '读取后台输出',
-  stop_task: '停止后台任务',
-  open_preview: '打开预览',
-  update_plan: '更新计划',
-  spawn_agent: '派出子 agent'
+const TOOL_LABEL_KEYS: Record<string, StringKey> = {
+  list_files: 'tool.listFiles',
+  read_file: 'tool.readFile',
+  grep: 'tool.grep',
+  edit_file: 'tool.editFile',
+  write_file: 'tool.writeFile',
+  git_status: 'tool.gitStatus',
+  git_diff: 'tool.gitDiff',
+  run_command: 'tool.runCommand',
+  read_output: 'tool.readOutput',
+  stop_task: 'tool.stopTask',
+  open_preview: 'tool.openPreview',
+  update_plan: 'tool.updatePlan',
+  spawn_agent: 'tool.spawnAgent'
 }
 
-/** 工具行的中文名 */
-export const toolLabel = (name: string): string => TOOL_LABELS[name] ?? name
+/** 工具行的名字（不认识的工具原样显示名字，比如 MCP 工具） */
+export const toolLabel = (name: string, lang: Language = 'zh'): string =>
+  TOOL_LABEL_KEYS[name] ? t(lang, TOOL_LABEL_KEYS[name]) : name
 
 /** 工具行后面跟的重点参数：路径、命令、搜索词…… */
-export function toolDetail(name: string, args: Record<string, unknown>): string {
+export function toolDetail(name: string, args: Record<string, unknown>, lang: Language = 'zh'): string {
   switch (name) {
     case 'edit_file':
     case 'write_file':
@@ -264,7 +266,7 @@ export function toolDetail(name: string, args: Record<string, unknown>): string 
       return args.dir ? String(args.dir) : ''
     case 'read_output':
     case 'stop_task':
-      return args.task_id !== undefined ? `任务 ${args.task_id}` : ''
+      return args.task_id !== undefined ? t(lang, 'tool.taskId', { id: String(args.task_id) }) : ''
     case 'open_preview':
       return String(args.url ?? '')
     default:
@@ -272,12 +274,24 @@ export function toolDetail(name: string, args: Record<string, unknown>): string 
   }
 }
 
+const STATUS_KEYS: Record<ToolStatus, StringKey> = {
+  queued: 'tool.statusQueued',
+  awaiting: 'tool.statusAwaiting',
+  running: 'tool.statusRunning',
+  ok: 'tool.statusOk',
+  error: 'tool.statusError',
+  denied: 'tool.statusDenied',
+  interrupted: 'tool.statusInterrupted'
+}
+
+export const statusText = (status: ToolStatus, lang: Language = 'zh'): string => t(lang, STATUS_KEYS[status])
+
 export const STATUS_TEXT: Record<ToolStatus, string> = {
-  queued: '准备中',
-  awaiting: '待确认',
-  running: '运行中',
-  ok: '完成',
-  error: '失败',
-  denied: '已拒绝',
-  interrupted: '已中断'
+  queued: statusText('queued'),
+  awaiting: statusText('awaiting'),
+  running: statusText('running'),
+  ok: statusText('ok'),
+  error: statusText('error'),
+  denied: statusText('denied'),
+  interrupted: statusText('interrupted')
 }

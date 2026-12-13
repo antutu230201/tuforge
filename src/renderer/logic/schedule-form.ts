@@ -1,6 +1,8 @@
 // 定时任务表单 <-> 计划（Schedule）。表单里的值都是字符串，方便直接绑到输入框上。
 
 import type { Schedule } from '../../shared/types'
+import { t, type Language } from '../i18n'
+import { weekdaysFor } from './format'
 
 export interface ScheduleForm {
   kind: Schedule['kind']
@@ -54,35 +56,36 @@ export function formFromSchedule(schedule: Schedule): ScheduleForm {
 }
 
 /** 表单 → 计划。有问题时返回一句能照着改的提示 */
-export function scheduleFromForm(form: ScheduleForm, now = Date.now()): { schedule: Schedule } | { error: string } {
+export function scheduleFromForm(form: ScheduleForm, now = Date.now(), lang: Language = 'zh'): { schedule: Schedule } | { error: string } {
   switch (form.kind) {
     case 'once': {
       const at = fromLocalInput(form.once)
-      if (Number.isNaN(at)) return { error: '请选一个有效的日期和时间' }
-      if (at <= now) return { error: '时间已经过了，请选一个将来的时间' }
+      if (Number.isNaN(at)) return { error: t(lang, 'schedule.errorDate') }
+      if (at <= now) return { error: t(lang, 'schedule.errorPast') }
       // 存成本地时间（和输入框的值一致）：按几点几分理解，不受时区写法影响
       return { schedule: { kind: 'once', at: form.once.trim() } }
     }
     case 'interval': {
       const minutes = Math.floor(Number(form.minutes))
-      if (!Number.isFinite(minutes) || minutes < 1) return { error: '间隔至少 1 分钟' }
-      if (minutes > 24 * 60) return { error: '间隔不能超过 24 小时，更长的请用"每天"' }
+      if (!Number.isFinite(minutes) || minutes < 1) return { error: t(lang, 'schedule.errorIntervalMin') }
+      if (minutes > 24 * 60) return { error: t(lang, 'schedule.errorIntervalMax') }
       return { schedule: { kind: 'interval', minutes } }
     }
     case 'daily':
     case 'weekly': {
       // 9:5 也认，存的时候补成 09:05
       const time = form.time.trim()
-      if (!/^([01]?\d|2[0-3]):([0-5]?\d)$/.test(time)) return { error: '时间请写成 HH:MM，比如 09:30' }
+      if (!/^([01]?\d|2[0-3]):([0-5]?\d)$/.test(time)) return { error: t(lang, 'schedule.errorTimeFormat') }
       const [hour, minute] = time.split(':').map((part) => part.padStart(2, '0'))
       if (form.kind === 'daily') return { schedule: { kind: 'daily', time: `${hour}:${minute}` } }
       const weekdayText = form.weekday.trim()
       // Number('') 是 0（周日），所以空值要先挡掉
       const weekday = weekdayText === '' ? NaN : Number(weekdayText)
-      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return { error: '请选一周中的哪一天' }
+      if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return { error: t(lang, 'schedule.errorWeekday') }
       return { schedule: { kind: 'weekly', weekday, time: `${hour}:${minute}` } }
     }
   }
 }
 
-export const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+export const WEEKDAYS = weekdaysFor('zh')
+export { weekdaysFor }

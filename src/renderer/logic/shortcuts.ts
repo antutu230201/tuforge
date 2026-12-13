@@ -1,5 +1,6 @@
 // 快捷键定义与匹配。键位对齐 Codex 桌面版：Windows/Linux 用 Ctrl，macOS 用 Cmd。
 // 只做判断，不碰 DOM 事件本身，方便单测。
+import { t, type Language, type StringKey } from '../i18n'
 
 export type ShortcutAction =
   | 'new-thread'
@@ -34,32 +35,62 @@ export interface KeyLike {
   isComposing?: boolean
 }
 
+export type ShortcutGroup = 'global' | 'panels' | 'chat' | 'approval'
+
 export interface ShortcutDef {
   action: ShortcutAction
   /** 内部记法，如 Ctrl+Shift+G；显示时按系统换成符号 */
   keys: string
   label: string
   group: string
+  groupId: ShortcutGroup
 }
 
-export const SHORTCUTS: ShortcutDef[] = [
-  { action: 'new-thread', keys: 'Ctrl+N', label: '新任务', group: '全局' },
-  { action: 'toggle-sidebar', keys: 'Ctrl+B', label: '显示 / 隐藏侧栏', group: '全局' },
-  { action: 'next-attention', keys: 'Ctrl+Alt+A', label: '跳到下一个需要你处理的任务', group: '全局' },
-  { action: 'command-menu', keys: 'Ctrl+K', label: '命令菜单', group: '全局' },
-  { action: 'open-settings', keys: 'Ctrl+,', label: '设置', group: '全局' },
-  { action: 'pick-workspace', keys: 'Ctrl+O', label: '打开文件夹（切换项目）', group: '全局' },
-  { action: 'show-shortcuts', keys: 'Ctrl+/', label: '快捷键说明', group: '全局' },
-  { action: 'toggle-terminal', keys: 'Ctrl+J', label: '终端面板', group: '面板' },
-  { action: 'toggle-review', keys: 'Ctrl+Shift+G', label: 'Review 改动', group: '面板' },
-  { action: 'toggle-browser', keys: 'Ctrl+T', label: '内置浏览器', group: '面板' },
-  { action: 'toggle-files', keys: 'Ctrl+Shift+E', label: '文件树', group: '面板' },
-  { action: 'focus-model', keys: 'Ctrl+Shift+M', label: '选择模型和推理强度', group: '对话' },
-  { action: 'send', keys: 'Enter', label: '发送（任务运行中则排队）；Ctrl+Enter 随时发送', group: '对话' },
-  { action: 'stop', keys: 'Esc', label: '停止当前任务（没有弹层和面板可关的时候）', group: '对话' },
-  { action: 'approve', keys: 'Enter', label: '同意这次工具调用（输入框空着，或焦点不在输入框时）', group: '审批' },
-  { action: 'reject', keys: 'Esc', label: '拒绝这次工具调用', group: '审批' }
+interface ShortcutSpec {
+  action: ShortcutAction
+  keys: string
+  labelKey: StringKey
+  groupId: ShortcutGroup
+}
+
+const GROUP_KEYS: Record<ShortcutGroup, StringKey> = {
+  global: 'shortcut.groupGlobal',
+  panels: 'shortcut.groupPanels',
+  chat: 'shortcut.groupChat',
+  approval: 'shortcut.groupApproval'
+}
+
+const SPECS: ShortcutSpec[] = [
+  { action: 'new-thread', keys: 'Ctrl+N', labelKey: 'shortcut.newThread', groupId: 'global' },
+  { action: 'toggle-sidebar', keys: 'Ctrl+B', labelKey: 'shortcut.toggleSidebar', groupId: 'global' },
+  { action: 'next-attention', keys: 'Ctrl+Alt+A', labelKey: 'shortcut.nextAttention', groupId: 'global' },
+  { action: 'command-menu', keys: 'Ctrl+K', labelKey: 'shortcut.commandMenu', groupId: 'global' },
+  { action: 'open-settings', keys: 'Ctrl+,', labelKey: 'shortcut.openSettings', groupId: 'global' },
+  { action: 'pick-workspace', keys: 'Ctrl+O', labelKey: 'shortcut.pickWorkspace', groupId: 'global' },
+  { action: 'show-shortcuts', keys: 'Ctrl+/', labelKey: 'shortcut.showShortcuts', groupId: 'global' },
+  { action: 'toggle-terminal', keys: 'Ctrl+J', labelKey: 'shortcut.toggleTerminal', groupId: 'panels' },
+  { action: 'toggle-review', keys: 'Ctrl+Shift+G', labelKey: 'shortcut.toggleReview', groupId: 'panels' },
+  { action: 'toggle-browser', keys: 'Ctrl+T', labelKey: 'shortcut.toggleBrowser', groupId: 'panels' },
+  { action: 'toggle-files', keys: 'Ctrl+Shift+E', labelKey: 'shortcut.toggleFiles', groupId: 'panels' },
+  { action: 'focus-model', keys: 'Ctrl+Shift+M', labelKey: 'shortcut.focusModel', groupId: 'chat' },
+  { action: 'send', keys: 'Enter', labelKey: 'shortcut.send', groupId: 'chat' },
+  { action: 'stop', keys: 'Esc', labelKey: 'shortcut.stop', groupId: 'chat' },
+  { action: 'approve', keys: 'Enter', labelKey: 'shortcut.approve', groupId: 'approval' },
+  { action: 'reject', keys: 'Esc', labelKey: 'shortcut.reject', groupId: 'approval' }
 ]
+
+/** 某个语言下的快捷键表（说明和分组名跟着界面语言走） */
+export function shortcutsFor(lang: Language = 'zh'): ShortcutDef[] {
+  return SPECS.map((spec) => ({
+    action: spec.action,
+    keys: spec.keys,
+    label: t(lang, spec.labelKey),
+    group: t(lang, GROUP_KEYS[spec.groupId]),
+    groupId: spec.groupId
+  }))
+}
+
+export const SHORTCUTS: ShortcutDef[] = shortcutsFor('zh')
 
 const mod = (e: KeyLike): boolean => e.ctrlKey || e.metaKey
 /** 没按 Alt / Shift 的时候才认 */

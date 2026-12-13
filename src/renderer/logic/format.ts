@@ -1,22 +1,29 @@
 // 界面上的各种格式化：时间、时长、数字、路径
+import { t, type Language, type StringKey } from '../i18n'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
 /** "12:05" / "昨天 18:40" / "12-03 09:00" / "2025-12-03" */
-export function formatTime(ts: number, now = Date.now()): string {
+export function formatTime(ts: number, now = Date.now(), lang: Language = 'zh'): string {
   const d = new Date(ts)
   const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`
   const day = (base: Date): number =>
     new Date(base.getFullYear(), base.getMonth(), base.getDate()).getTime()
   const diff = (day(new Date(now)) - day(d)) / 86_400_000
   if (diff === 0) return clock
-  if (diff === 1) return `昨天 ${clock}`
-  if (diff > 1 && diff < 7) return `${WEEKDAY_SHORT[d.getDay()]} ${clock}`
+  if (diff === 1) return t(lang, 'format.yesterdayAt', { clock })
+  if (diff > 1 && diff < 7) return `${t(lang, WEEKDAY_KEYS[d.getDay()])} ${clock}`
   if (d.getFullYear() === new Date(now).getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-const WEEKDAY_SHORT = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const WEEKDAY_KEYS: StringKey[] = [
+  'format.weekdaySun', 'format.weekdayMon', 'format.weekdayTue', 'format.weekdayWed',
+  'format.weekdayThu', 'format.weekdayFri', 'format.weekdaySat'
+]
+
+/** 一周七天的说法（周日是 0），定时任务的星期下拉用 */
+export const weekdaysFor = (lang: Language = 'zh'): string[] => WEEKDAY_KEYS.map((key) => t(lang, key))
 
 /** 运行了多久："0:05" "12:34" "1:02:03" */
 export function formatElapsed(seconds: number): string {
@@ -28,19 +35,20 @@ export function formatElapsed(seconds: number): string {
 }
 
 /** 多久之前 / 多久之后："刚刚" "5 分钟前" "3 分钟后" */
-export function formatAgo(ts: number, now = Date.now()): string {
+export function formatAgo(ts: number, now = Date.now(), lang: Language = 'zh'): string {
   const diff = ts - now
   const abs = Math.abs(diff)
-  const suffix = diff < 0 ? '前' : '后'
-  if (abs < 60_000) return diff < 0 ? '刚刚' : '不到 1 分钟后'
-  if (abs < 3_600_000) return `${Math.round(abs / 60_000)} 分钟${suffix}`
-  if (abs < 86_400_000) return `${Math.floor(abs / 3_600_000)} 小时${suffix}`
-  return `${Math.round(abs / 86_400_000)} 天${suffix}`
+  const ago = diff < 0
+  if (abs < 60_000) return t(lang, ago ? 'format.justNow' : 'format.inUnderMinute')
+  if (abs < 3_600_000) return t(lang, ago ? 'format.minutesAgo' : 'format.minutesLater', { count: Math.round(abs / 60_000) })
+  if (abs < 86_400_000) return t(lang, ago ? 'format.hoursAgo' : 'format.hoursLater', { count: Math.floor(abs / 3_600_000) })
+  return t(lang, ago ? 'format.daysAgo' : 'format.daysLater', { count: Math.round(abs / 86_400_000) })
 }
 
 /** 1234 → "1,234"；大数换成 "12.3 万" */
-export function formatTokens(n: number): string {
-  if (n >= 100_000) return `${(n / 10_000).toFixed(1).replace(/\.0$/, '')} 万`
+export function formatTokens(n: number, lang: Language = 'zh'): string {
+  if (lang === 'en' && n >= 100_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}k`
+  if (n >= 100_000) return t(lang, 'format.tenThousand', { value: (n / 10_000).toFixed(1).replace(/\.0$/, '') })
   return Math.round(n).toLocaleString('en-US')
 }
 
