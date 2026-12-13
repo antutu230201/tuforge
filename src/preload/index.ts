@@ -5,8 +5,8 @@ import type { Message } from '../agent/types'
 import type { ExtensionInfo } from '../agent/extensions'
 import type { SendOptions } from '../main/run-manager'
 import type {
-  Automation, AutomationInput, ChatEvent, CostSummary, LegacyThread, RecentCommit, ReviewAllAction, ReviewDiff,
-  ReviewFileAction, ReviewHunkAction, ReviewScope, Result, Settings, TaskSnapshot, ThreadInfo, ThreadState, WorkspaceInfo
+  Automation, AutomationInput, ChatEvent, CostSummary, LegacyThread, MarketplaceItem, RecentCommit, ReviewAllAction, ReviewDiff,
+  ReviewFileAction, ReviewHunkAction, ReviewScope, Result, Settings, SyncPrefs, SyncResult, TaskSnapshot, ThreadInfo, ThreadState, WorkspaceInfo
 } from '../shared/types'
 
 async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -33,6 +33,14 @@ export const api = {
   transcribeVoice: (audioBase64: string, mimeType: string): Promise<string> => call('voice:transcribe', audioBase64, mimeType),
   /** 当前工作区会加载的 Skills / MCP 清单 */
   listExtensions: (): Promise<ExtensionInfo[]> => call('extensions:list'),
+  /** 插件市场（本地精选清单）及每项装没装 */
+  listMarketplace: (): Promise<MarketplaceItem[]> => call('marketplace:list'),
+  installMarketplace: (id: string): Promise<MarketplaceItem[]> => call('marketplace:install', id),
+  uninstallMarketplace: (id: string): Promise<MarketplaceItem[]> => call('marketplace:uninstall', id),
+  /** 云端同步：推送到自己的 Gist（不含 API Key / Token）；force 是冲突确认后强行覆盖 */
+  syncPush: (prefs: SyncPrefs, force = false): Promise<SyncResult> => call('sync:push', prefs, force),
+  syncPull: (force = false): Promise<SyncResult> => call('sync:pull', force),
+  clearGithubToken: (): Promise<Settings> => call('sync:clear-token'),
 
   // ── 对话 ──
   /** 所有线程（按最近更新排序）。不含消息内容，历史在打开时按需加载 */
