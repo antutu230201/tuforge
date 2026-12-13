@@ -28,6 +28,10 @@ export interface ThreadInfo {
   updatedAt: number
   /** 此刻是否正在跑 */
   running: boolean
+  /** 这个线程用的模型（并行派发时每个线程不同）；没记录的老线程为空 */
+  model?: string
+  /** 并行派发组 id：同一组是同一任务派给多个模型 */
+  parallelGroupId?: string
 }
 
 /** 老版本存在浏览器里的会话：首次启动时导入到应用数据目录 */
@@ -87,7 +91,7 @@ export type SessionEvent =
   | { sessionId: string; type: 'tool-start'; id: string; name: string; args: Record<string, unknown> }
   | { sessionId: string; type: 'tool-end'; id: string; name: string; ok: boolean; content: string }
   | { sessionId: string; type: 'approval-request'; id: string; name: string; args: Record<string, unknown> }
-  | { sessionId: string; type: 'compacted'; before: number; after: number }
+  | { sessionId: string; type: 'compacted'; before: number; after: number; kept: number; summarized: number; truncated: number; summary?: string }
   | { sessionId: string; type: 'usage'; usage: Usage; cost: CostInfo }
   | { sessionId: string; type: 'error'; message: string }
   /** 系统提示，如"已创建工作树" */
