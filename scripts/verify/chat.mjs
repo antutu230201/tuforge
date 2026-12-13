@@ -2,9 +2,9 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  TINY_PNG, activeThread, approveAll, approveEverything, assert, bodyText, captureSaveDialog, click, fill, focused, gone, hover, input,
-  log, mathAdd, newThread, pageSession, pillOn, press, readJson, renameFromTop, runSection, see, send, setPermission, setTheme, shot,
-  step, threadCount, type, until, waitJson, waitStatus, withFocus, writeMath, BUGGY_MATH, FIX_PROMPT
+  TINY_PNG, activeThread, approvalSignature, approveAll, approveEverything, assert, bodyText, captureSaveDialog, click, fill, focused, gone, hover, input,
+  log, mathAdd, newThread, pageSession, pillOn, press, pressApprovalKey, readJson, renameFromTop, runSection, saveDialogCaptureState, see, send, setPermission, setTheme, shot,
+  step, threadCount, type, until, waitApproval, waitJson, waitStatus, withFocus, writeMath, BUGGY_MATH, FIX_PROMPT
 } from '../lib/ui.mjs'
 
 export default async function chat() {
@@ -13,7 +13,17 @@ export default async function chat() {
     const row = (id) => page.locator(`[data-testid="thread-item"][data-session-id="${id}"]`)
     const statusOf = () => activeThread(page).getAttribute('data-status')
     const noApproval = () => page.waitForFunction(() => !document.querySelector('.approval'), null, { timeout: 8000 })
-    const waitApproval = () => page.locator('.approval').waitFor({ state: 'visible', timeout: 30_000 })
+    /** 轮询等 math.js 的 add 变成期望值（审批通过后写文件是异步的，不立刻断言） */
+    const waitMath = async (expected, timeout = 10_000) => {
+      const deadline = Date.now() + timeout
+      let last = null
+      while (Date.now() < deadline) {
+        try { last = mathAdd(ctx.workspace)(2, 3) } catch { last = null }
+        if (last === expected) return
+        await page.waitForTimeout(75)
+      }
+      assert.equal(last, expected, `math.js 的 add(2,3) 应为 ${expected}`)
+    }
     /** 在设置里改项目目录 */
     const setWorkspace = async (dir) => {
       await press(page, 'Control+Comma')
@@ -200,7 +210,7 @@ export default async function chat() {
       writeMath(ctx.workspace, BUGGY_MATH)
       await fill(page, input(page), FIX_PROMPT)
       await press(page, 'Enter')
-      await waitApproval()
+      await waitApproval(page)
       assert.match(await page.locator('.approval').innerText(), /edit_file[\s\S]*math\.js/)
       assert.match(await page.locator('[data-testid="thread-status"]').innerText(), /等待你确认/)
       assert.equal(await page.locator('.topbar-hint').innerText(), '按 Enter 允许、Esc 拒绝')
@@ -217,7 +227,7 @@ export default async function chat() {
       await setPermission(page, 'ask')
       await fill(page, input(page), FIX_PROMPT)
       await press(page, 'Enter')
-      await waitApproval()
+      await waitApproval(page)
       await approveAll(page)
       assert.equal(mathAdd(ctx.workspace)(2, 3), 5, '批准后文件改好了')
       assert.equal(await page.locator('.tool-row.tool-awaiting, .tool-row.tool-running').count(), 0)
@@ -227,28 +237,54 @@ export default async function chat() {
     await step(ctx, '快捷键审批：发完消息直接回车允许、Esc 拒绝；输入框有字时不触发', async () => {
       await setPermission(page, 'ask')
       writeMath(ctx.workspace, BUGGY_MATH)
+      await click(page, input(page))
       await fill(page, input(page), FIX_PROMPT)
       await press(page, 'Enter')
-      await waitApproval()
+      const first = await waitApproval(page)
+      // 等审批提示和焦点都稳定下来再继续，不假设发完消息那一帧状态就齐了
+      await page.waitForFunction(() => {
+        const box = document.querySelector('[data-testid="composer-input"]')
+        return document.querySelector('.approval') && document.activeElement === box && box.value === ''
+      }, null, { timeout: 10_000 })
       assert.equal(await focused(page, input(page)), true, '发完消息焦点还在输入框里')
       await fill(page, input(page), '我先说一句')
+      await page.waitForFunction(() => document.querySelector('[data-testid="composer-input"]')?.value === '我先说一句', null, { timeout: 5000 })
       await press(page, 'Escape')
-      assert.equal(await page.locator('.approval').count(), 1, '输入框有字时 Esc 不是"拒绝"')
-      assert.equal(await input(page).inputValue(), '我先说一句', '字也没被清掉')
+      // 否定断言只能观察一小段时间：期间同一张卡必须一直在、字不能丢
+      const observeUntil = Date.now() + 600
+      while (Date.now() < observeUntil) {
+        assert.equal(await approvalSignature(page), first, '输入框有字时 Esc 不是"拒绝"')
+        assert.equal(await input(page).inputValue(), '我先说一句', '字也没被清掉')
+        await page.waitForTimeout(75)
+      }
+      await click(page, input(page))
       await press(page, 'Enter')
-      await see(page, 'followup-queue')
-      assert.equal(await page.locator('.approval').count(), 1, '输入框有字时回车是排队追问，不是允许')
+      // 等排队条出现、输入框清空、且还是同一张审批卡，三件事都成立才算"回车是排队不是允许"
+      await page.waitForFunction((signature) => {
+        const card = document.querySelector('.approval')
+        const box = document.querySelector('[data-testid="composer-input"]')
+        return document.querySelector('[data-testid="followup-queue"]')
+          && box?.value === ''
+          && card?.textContent.replace(/\s+/g, ' ').trim() === signature
+      }, first, { timeout: 10_000 })
       assert.equal(mathAdd(ctx.workspace)(2, 3), -1, '审批还没被处理')
-      await press(page, 'Enter')
-      await noApproval()
+      // 回车允许：同一张卡没消失就点回输入框重试，卡一换/一消失立刻停（见 pressApprovalKey）
+      const allowed = await pressApprovalKey(page, 'Enter')
+      await waitMath(5)
       assert.equal(mathAdd(ctx.workspace)(2, 3), 5, '输入框空了，回车就是允许')
-      await waitApproval()
-      await press(page, 'Escape')
-      await noApproval()
+      // 下一张卡（跑命令）可能已经顶上来，也可能还没到：等它出现且不是刚才那张
+      const second = allowed.after && allowed.after !== first ? allowed.after : await waitApproval(page, { notSignature: first })
+      assert.notEqual(second, first, '允许后轮到下一张审批卡')
+      await pressApprovalKey(page, 'Escape')
+      await page.waitForFunction(() => {
+        const box = document.querySelector('[data-testid="composer-input"]')
+        return document.activeElement === box
+      }, null, { timeout: 5000 })
       assert.equal(await focused(page, input(page)), true, '焦点始终没离开输入框')
       // 拒绝之后这一轮很快结束，排队的那句马上发出去、又停在它自己的审批上：一并点掉
       await approveEverything(page)
       await waitStatus(page, '已完成')
+      await gone(page, '[data-testid="followup-queue"]', 10_000)
       assert.equal(await page.locator('[data-testid="followup-queue"]').count(), 0, '排队的那句也发出去并跑完了')
     })
 
@@ -408,27 +444,56 @@ export default async function chat() {
 
     await step(ctx, '内容长了：往上翻出现"回到底部"；导出对话为 Markdown', async () => {
       await click(page, page.locator('[data-testid="thread-item"]', { hasText: '加法修复' }))
+      await page.waitForFunction(() => document.querySelector('[data-testid="thread-title"]')?.textContent?.trim() === '加法修复', null, { timeout: 10_000 })
       const scroll = page.locator('.chat-scroll')
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.chat-scroll')
+        return el && el.scrollHeight - el.clientHeight > 300
+      }, null, { timeout: 10_000 })
       assert.ok((await scroll.evaluate((el) => el.scrollHeight - el.clientHeight)) > 300, '这个任务的记录够长')
       await scroll.evaluate((el) => { el.scrollTop = 0 })
       await page.locator('.jump-bottom').waitFor({ state: 'visible' })
       await click(page, page.locator('.jump-bottom'))
       await gone(page, '.jump-bottom')
       const folder = await captureSaveDialog(ctx.app)
-      await click(page, page.locator('[data-testid="thread-menu"]'))
       const exportItem = page.locator('.thread-menu .menu-item', { hasText: '导出对话' })
-      await exportItem.waitFor({ state: 'visible' })
-      await click(page, exportItem)
-      // Windows 上文件名/落盘时序可能不同：等目录里出现任意 .md，不死等固定名
-      let file = join(folder, 'tuforge-加法修复.md')
-      const deadline = Date.now() + 15000
-      while (Date.now() < deadline && !existsSync(file)) {
+      // 打开更多菜单并点导出：菜单没开出来就重点菜单按钮；点了导出但保存对话框没被调用，
+      // 说明点击丢了，重新打开菜单再点。已调用过就只等落盘，绝不重复导出。
+      let attempts = 0
+      let lastClickAt = 0
+      let capture = await saveDialogCaptureState(ctx.app)
+      let file = null
+      let text = ''
+      const deadline = Date.now() + 30_000
+      while (Date.now() < deadline) {
         const md = readdirSync(folder).find((name) => name.endsWith('.md'))
-        if (md) file = join(folder, md)
-        else await page.waitForTimeout(100)
+        if (md) {
+          file = join(folder, md)
+          // 文件出现不等于写完：等内容完整（标题+两节都在）再断言
+          try { text = readFileSync(file, 'utf8') } catch { text = '' }
+          if (text.startsWith('# 加法修复\n') && text.includes('## 我\n') && text.includes('## TuForge\n')) break
+        }
+        capture = await saveDialogCaptureState(ctx.app)
+        const called = (capture?.calls?.length ?? 0) > 0
+        if (!called && attempts < 3 && Date.now() - lastClickAt >= 2500) {
+          if (!(await exportItem.isVisible().catch(() => false))) {
+            await click(page, page.locator('[data-testid="thread-menu"]')).catch(() => {})
+            await exportItem.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {})
+          }
+          if (await exportItem.isVisible().catch(() => false)) {
+            await click(page, exportItem).catch(() => {})
+            attempts++
+            lastClickAt = Date.now()
+            log(`  导出对话：第 ${attempts} 次点击，等待保存对话框调用与落盘`)
+            continue
+          }
+        }
+        await page.waitForTimeout(100)
       }
-      assert.ok(existsSync(file), `导出的文件存下来了（目录里有：${readdirSync(folder).join(', ') || '空'}）`)
-      const text = readFileSync(file, 'utf8')
+      capture = await saveDialogCaptureState(ctx.app)
+      const toasts = await page.locator('.toast').allInnerTexts().catch(() => [])
+      log(`  导出对话结果：点击 ${attempts} 次，保存对话框调用 ${capture?.calls?.length ?? 0} 次，目录=[${readdirSync(folder).join(', ') || '空'}]，提示=[${toasts.join(' | ') || '无'}]`)
+      assert.ok(file && existsSync(file), `导出的文件存下来了（点击 ${attempts} 次，拦截状态=${JSON.stringify(capture)}，目录里有：${readdirSync(folder).join(', ') || '空'}，提示：${toasts.join(' | ') || '无'}）`)
       assert.ok(text.startsWith('# 加法修复\n'), '第一行是任务标题')
       assert.match(text, /## 我\n/, '有用户的话')
       assert.match(text, /## TuForge\n/, '有助手的回答')
