@@ -10,7 +10,9 @@
     "cost-butler-mcp": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"
@@ -37,5 +39,10 @@
     "@types/node": "^22.0.0",
     "tsx": "^4.23.0",
     "typescript": "^5.7.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/antutu230201/tuforge.git",
+    "directory": "packages/cost-mcp"
   }
 }
