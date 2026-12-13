@@ -30,18 +30,37 @@ export function loadSettings(file: string): Settings {
   return { ...FALLBACK_SETTINGS }
 }
 
-/** 合并保存；apiKey 传的是打码串或空串时保留原来的 */
+/** 同步元信息不算"本机设置改动"，改它们不刷新 settingsUpdatedAt，免得误报拉取冲突 */
+const SYNC_META_KEYS = new Set(['githubToken', 'gistId', 'syncBaseUpdatedAt', 'settingsUpdatedAt'])
+
+/** 合并保存；apiKey / githubToken 传的是打码串或空串时保留原来的（清除 Token 走专用 IPC） */
 export function saveSettings(file: string, patch: Partial<Settings>): Settings {
   const current = loadSettings(file)
   const merged = { ...current, ...patch }
   if (!patch.apiKey || patch.apiKey === MASKED_KEY) merged.apiKey = current.apiKey
+  if (!patch.githubToken || patch.githubToken === MASKED_KEY) merged.githubToken = current.githubToken
+  // 拉取同步时界面会把 settingsUpdatedAt 对齐到远端时间，那种情况别覆盖
+  if (patch.settingsUpdatedAt === undefined && Object.keys(patch).some((key) => !SYNC_META_KEYS.has(key))) {
+    merged.settingsUpdatedAt = Date.now()
+  }
   writeFileAtomic(file, JSON.stringify(merged, null, 2))
   return merged
 }
 
-/** 给界面看的配置：不把完整 Key 发回去 */
+/** 清除本地存的 GitHub Token（saveSettings 里空串表示"不改"，清除单独走这里） */
+export function clearGithubToken(file: string): void {
+  const settings = loadSettings(file)
+  delete settings.githubToken
+  writeFileAtomic(file, JSON.stringify(settings, null, 2))
+}
+
+/** 给界面看的配置：不把完整 Key / Token 发回去 */
 export function publicSettings(settings: Settings): Settings {
-  return { ...settings, apiKey: settings.apiKey ? MASKED_KEY : '' }
+  return {
+    ...settings,
+    apiKey: settings.apiKey ? MASKED_KEY : '',
+    githubToken: settings.githubToken ? MASKED_KEY : ''
+  }
 }
 
 export interface SessionMeta {
