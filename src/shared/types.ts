@@ -58,6 +58,14 @@ export interface Settings {
   worktreeCarryChanges?: boolean
   /** 语音转写模型名（走当前服务商的 /audio/transcriptions）；留空用 whisper-1 */
   voiceModel?: string
+  /** 云端同步用的 GitHub Token；只存本地，绝不进同步内容，界面上只看到打码 */
+  githubToken?: string
+  /** 同步到的 Gist id；第一次推送后自动填上 */
+  gistId?: string
+  /** 上次同步成功时远端内容的更新时间（毫秒），冲突判断的基准 */
+  syncBaseUpdatedAt?: number
+  /** 本机设置最近一次改动的时间（毫秒），拉取冲突判断用 */
+  settingsUpdatedAt?: number
 }
 
 export interface WorktreeInfo {
@@ -242,6 +250,11 @@ export interface CostSummary {
   /** 当前服务商此刻的折扣时段情况；没配置折扣为 null */
   discount: DiscountWindowInfo | null
 }
+
+/** 插件市场（本地精选清单）里的一项，定义在引擎层 marketplace.ts */
+export type { MarketplaceItem } from '../agent/marketplace'
+/** 云端同步（GitHub Gist）的结果与内容，定义在引擎层 gist-sync.ts */
+export type { SyncPayload, SyncPrefs, SyncResult } from '../agent/gist-sync'
 
 /** 界面提交上来的定时任务（还没有 id 和运行记录） */
 export interface AutomationInput {
