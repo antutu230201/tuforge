@@ -464,8 +464,7 @@ const STRINGS = {
   'cost.budgetMonthly': { zh: '每月', en: 'Monthly' },
   'cost.budgetSpent': { zh: '已用 {amount}（{percent}%）', en: 'Used {amount} ({percent}%)' },
   'cost.nightDiscount': { zh: '夜间折扣', en: 'Night discount' },
-  'cost.butlerBodyBefore': { zh: 'Agent 每跑一轮都会把用量记进本地账本（按模型价格和折扣时段计价）。把成本管家加到 MCP 之后，对话里的 Agent 也能查账、设预算，比如问它"这周花了多少""给 deepseek-chat 配上价格"。安装需要本机能运行 ', en: 'Every turn, the agent records usage in a local ledger (priced by model and discount window). After adding Cost Butler to MCP, the agent in chat can also check costs and set budgets — ask it “how much did I spend this week” or “set a price for deepseek-chat”. Installation needs ' },
-  'cost.butlerBodyAfter': { zh: '。', en: ' on this machine.' },
+  'cost.butlerBody': { zh: 'Agent 每跑一轮都会把用量记进本地账本（按模型价格和折扣时段计价）。成本管家已随应用内置，点下面按钮加到 MCP 之后，对话里的 Agent 也能查账、设预算，比如问它"这周花了多少""给 deepseek-chat 配上价格"。不用另外安装，也不用联网下载。', en: 'Every turn, the agent records usage in a local ledger (priced by model and discount window). Cost Butler ships built into the app — add it to MCP below and the agent in chat can check costs and set budgets, e.g. “how much did I spend this week”. No separate install or download needed.' },
 
   // ───────────── Review 面板 ─────────────
   'review.scopeUnstaged': { zh: '未暂存', en: 'Unstaged' },
