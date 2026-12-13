@@ -37,6 +37,8 @@ export type ChatItem =
   | { kind: 'usage'; id: string; usage: Usage; cost: CostInfo; seconds?: number }
   /** 上下文压缩后，较早的对话被换成的一条备忘 */
   | { kind: 'summary'; id: string; text: string }
+  /** 压缩发生时的可视化卡：前后 token、保留了什么、摘要可展开 */
+  | { kind: 'compact'; id: string; before: number; after: number; kept: number; summarized: number; truncated: number; summary?: string }
 
 const SUMMARY_PREFIX = '## 之前对话的压缩备忘'
 const DENIED_TEXT = '用户拒绝执行该工具'
@@ -199,7 +201,7 @@ export function applyEvent(items: ChatItem[], event: ChatEvent): ChatItem[] {
     case 'error':
       return [...items, { kind: 'error', id: nextId('e'), text: event.message }]
     case 'compacted':
-      return [...items, { kind: 'notice', id: nextId('n'), text: t('zh', 'chat.compacted', { before: event.before, after: event.after }), messageKey: 'chat.compacted', messageParams: { before: event.before, after: event.after } }]
+      return [...items, { kind: 'compact', id: nextId('n'), before: event.before, after: event.after, kept: event.kept ?? 6, summarized: event.summarized ?? 0, truncated: event.truncated ?? 0, summary: event.summary }]
     case 'usage':
       return [...items, { kind: 'usage', id: nextId('c'), usage: event.usage, cost: event.cost }]
     case 'status':

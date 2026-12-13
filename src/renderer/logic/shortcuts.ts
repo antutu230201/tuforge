@@ -80,10 +80,10 @@ const SPECS: ShortcutSpec[] = [
 ]
 
 /** 某个语言下的快捷键表（说明和分组名跟着界面语言走） */
-export function shortcutsFor(lang: Language = 'zh'): ShortcutDef[] {
+export function shortcutsFor(lang: Language = 'zh', overrides: ShortcutOverrides = {}): ShortcutDef[] {
   return SPECS.map((spec) => ({
     action: spec.action,
-    keys: spec.keys,
+    keys: overrides[spec.action] || spec.keys,
     label: t(lang, spec.labelKey),
     group: t(lang, GROUP_KEYS[spec.groupId]),
     groupId: spec.groupId
@@ -134,4 +134,51 @@ export function formatKeys(keys: string, mac = isMac()): string {
     .split('+')
     .map((part) => ({ Ctrl: '⌘', Shift: '⇧', Alt: '⌥', Enter: '↵', Esc: 'Esc' })[part] ?? part)
     .join('')
+}
+
+// ───────────── 自定义快捷键 ─────────────
+
+/** 用户改过的键位：action → 组合键（如 Ctrl+Shift+N）。没改的不出现 */
+export type ShortcutOverrides = Partial<Record<ShortcutAction, string>>
+
+/** 能自定义的操作：全局和面板类的（发送/审批跟焦点有关，不开放） */
+export const CUSTOMIZABLE: ShortcutAction[] = SPECS.filter((s) => s.groupId === 'global' || s.groupId === 'panels' || s.action === 'focus-model').map((s) => s.action)
+
+export const defaultKeys = (action: ShortcutAction): string => SPECS.find((s) => s.action === action)?.keys ?? ''
+export const effectiveKeys = (action: ShortcutAction, overrides: ShortcutOverrides = {}): string => overrides[action] || defaultKeys(action)
+
+/** 把一次按键变成内部记法；只是修饰键本身返回 null */
+export function comboOf(e: KeyLike): string | null {
+  const key = e.key
+  if (['Control', 'Meta', 'Alt', 'Shift'].includes(key)) return null
+  const parts: string[] = []
+  if (e.ctrlKey || e.metaKey) parts.push('Ctrl')
+  if (e.altKey) parts.push('Alt')
+  if (e.shiftKey) parts.push('Shift')
+  const main = key.length === 1 ? key.toUpperCase() : key === ' ' ? 'Space' : key
+  parts.push(main)
+  return parts.join('+')
+}
+
+/** 新组合键和谁冲突（包括没开放自定义的）；不冲突返回 null */
+export function shortcutConflict(action: ShortcutAction, keys: string, overrides: ShortcutOverrides = {}): ShortcutAction | null {
+  for (const spec of SPECS) {
+    if (spec.action === action) continue
+    if (effectiveKeys(spec.action, overrides) === keys) return spec.action
+  }
+  return null
+}
+
+/** 带覆盖的匹配：先查用户改过的，没命中再走默认表（被改走的默认键不再触发原操作） */
+export function matchShortcutWith(e: KeyLike, overrides: ShortcutOverrides = {}): ShortcutAction | null {
+  if (e.isComposing || e.key === 'Process' || e.repeat) return null
+  const combo = comboOf(e)
+  if (combo) {
+    for (const [action, keys] of Object.entries(overrides)) {
+      if (keys === combo) return action as ShortcutAction
+    }
+  }
+  const fallback = matchShortcut(e)
+  if (fallback && overrides[fallback]) return null
+  return fallback
 }

@@ -45,6 +45,10 @@ export interface ThreadData {
   updatedAt: number
   /** 不在看这个线程的时候，它有了需要你留意的变化 */
   unread: boolean
+  /** 这个线程用的模型（并行派发时各线程不同） */
+  model?: string
+  /** 并行派发组 id */
+  parallelGroupId?: string
 }
 
 export interface ThreadsState {
@@ -62,7 +66,7 @@ export interface ThreadsState {
 
 export type ThreadsAction =
   | { type: 'boot'; threads: ThreadInfo[]; pinned: string[]; activeId?: string }
-  | { type: 'create'; id: string }
+  | { type: 'create'; id: string; model?: string; parallelGroupId?: string; select?: boolean }
   | { type: 'select'; sessionId: string }
   | { type: 'event'; event: ChatEvent }
   /** 一批事件按顺序处理。流式输出很密，界面攒一小批再一起进来 */
@@ -115,7 +119,9 @@ function fromInfo(info: ThreadInfo, pinned: boolean): ThreadData {
     worktree: info.worktree,
     createdAt: info.createdAt,
     updatedAt: info.updatedAt,
-    unread: false
+    unread: false,
+    model: info.model,
+    parallelGroupId: info.parallelGroupId
   }
 }
 
@@ -181,6 +187,8 @@ function reduceEvent(state: ThreadsState, thread: ThreadData, event: ChatEvent):
       workspace: info.workspace ?? thread.workspace,
       isolation: info.isolation ?? thread.isolation,
       worktree: info.worktree,
+      model: info.model ?? thread.model,
+      parallelGroupId: info.parallelGroupId ?? thread.parallelGroupId,
       createdAt: info.createdAt || thread.createdAt,
       updatedAt: Math.max(thread.updatedAt, info.updatedAt)
     })
@@ -273,11 +281,11 @@ export function threadsReducer(state: ThreadsState, action: ThreadsAction): Thre
       return next
     }
     case 'create': {
-      if (state.threads[action.id]) return { ...state, activeId: action.id }
-      const thread = draftThread(action.id)
+      if (state.threads[action.id]) return action.select === false ? state : { ...state, activeId: action.id }
+      const thread = { ...draftThread(action.id), model: action.model, parallelGroupId: action.parallelGroupId }
       return {
         ...state,
-        activeId: thread.id,
+        activeId: action.select === false && state.activeId ? state.activeId : thread.id,
         threads: { ...state.threads, [thread.id]: thread },
         order: [thread.id, ...state.order]
       }
@@ -420,3 +428,17 @@ export function nextAttention(state: ThreadsState): ThreadData | null {
 
 /** 某个线程排队的追问 */
 export const followUpsOf = (state: ThreadsState, sessionId: string): FollowUp[] => state.followUps.filter((f) => f.sessionId === sessionId)
+
+
+/** 状态总览计数：侧栏顶部汇总用 */
+export type StatusFilter = 'all' | 'running' | 'awaiting' | 'done' | 'blocked'
+export function statusCounts(threads: ThreadData[]): Record<StatusFilter, number> {
+  const counts: Record<StatusFilter, number> = { all: threads.length, running: 0, awaiting: 0, done: 0, blocked: 0 }
+  for (const thread of threads) {
+    const status = thread.state?.status
+    if (status && status in counts) counts[status as Exclude<StatusFilter, 'all'>]++
+  }
+  return counts
+}
+export const matchesStatus = (thread: ThreadData, filter: StatusFilter): boolean =>
+  filter === 'all' || thread.state?.status === filter
