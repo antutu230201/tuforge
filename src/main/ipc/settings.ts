@@ -13,6 +13,7 @@ import { listExtensions } from '../../agent/extensions'
 import { installMarketplaceItem, marketplaceStatus, uninstallMarketplaceItem } from '../../agent/marketplace'
 import { buildSyncPayload, pullSync, pushSync, type SyncPrefs } from '../../agent/gist-sync'
 import { handle, requireString, trustMainWindow } from './util'
+import { COST_BUTLER_ID, costButlerConfig } from '../mcp-local'
 
 /** 从 cc-switch / Claude Code / Codex 的现有配置里读服务商信息（只读本地文件） */
 function importExistingConfig(): { baseUrl: string; apiKey: string; model: string; source: string } | null {
@@ -89,7 +90,12 @@ export function registerSettingsIpc(ctx: AppContext): void {
 
   /** 插件市场（本地精选清单）：安装/卸载只写 ~/.tuforge，不联网下载 */
   handle(trusted, 'marketplace:list', () => marketplaceStatus())
-  handle(trusted, 'marketplace:install', (id: string) => installMarketplaceItem(requireString(id, '插件')))
+  handle(trusted, 'marketplace:install', (id: string) => {
+    const pluginId = requireString(id, '插件')
+    // 成本管家随应用内置：装的时候写内置配置，不写清单里的 npx 兜底
+    const builtin = pluginId === COST_BUTLER_ID ? costButlerConfig() ?? undefined : undefined
+    return installMarketplaceItem(pluginId, homedir(), builtin)
+  })
   handle(trusted, 'marketplace:uninstall', (id: string) => uninstallMarketplaceItem(requireString(id, '插件')))
 
   /**
