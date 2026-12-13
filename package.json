@@ -42,5 +42,5 @@
     "test": "npm run build:cost-mcp && node --import tsx --test \"test/*.test.mjs\" \"packages/cost-mcp/test/*.test.mjs\"",
     "ui:verify": "npm run build && node scripts/ui-verify.mjs"
   },
-  "version": "0.4.0"
+  "version": "0.4.1"
 }
