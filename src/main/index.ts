@@ -73,6 +73,10 @@ function hardenPreviewSession(): void {
 
 app.whenReady().then(() => {
   hardenPreviewSession()
+  // 语音输入要麦克风：只给我们自己的主窗口，预览页面走独立 session、仍然全拒
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback) => {
+    callback(permission === 'media' && contents === mainWindow?.webContents)
+  })
   ctx = registerAgentIpc(() => mainWindow)
   createWindow()
   if (app.isPackaged) autoUpdater.checkForUpdatesAndNotify().catch(() => {})
