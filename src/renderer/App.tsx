@@ -623,6 +623,7 @@ export default function App(): React.JSX.Element {
         onSwitchWorkspace={actions.switchWorkspace}
         automationCount={automationCount}
         runningCount={runningCount}
+        language={prefs.language}
         onOpenAutomations={() => setPanel('automations')}
         costToday={costToday}
         costLoaded={costLoaded}
@@ -675,6 +676,7 @@ export default function App(): React.JSX.Element {
               isolationLocked={!active.draft}
               onIsolationChange={(mode) => updatePrefs({ isolation: mode })}
               settings={settings}
+              language={prefs.language}
               onSaveSettings={saveSettings}
               planMode={prefs.planMode}
               onPlanMode={(next) => updatePrefs({ planMode: next })}

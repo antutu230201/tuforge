@@ -1,6 +1,7 @@
 // 只跟这台电脑的界面有关的偏好：存在浏览器本地，不进应用数据目录
 import { useCallback, useEffect, useState } from 'react'
 import type { IsolationMode } from '../shared/types'
+import type { Language } from './i18n'
 
 export interface Prefs {
   /** 侧栏是否收起 */
@@ -19,6 +20,8 @@ export interface Prefs {
   planMode: boolean
   /** 夜间排队：不在折扣时段时先排队，到点自动发送 */
   nightQueue: boolean
+  /** 界面语言，默认中文 */
+  language: Language
 }
 
 export const THEMES = [
@@ -42,7 +45,8 @@ const DEFAULTS: Prefs = {
   fontSize: 15,
   onboarded: false,
   planMode: false,
-  nightQueue: false
+  nightQueue: false,
+  language: 'zh'
 }
 
 /** 把旧版本分开存的几个键并进来，只并一次 */

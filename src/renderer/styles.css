@@ -782,3 +782,8 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 @keyframes aurora-flow { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
 :root[data-theme="aurora"] .logo-mark { background: linear-gradient(135deg, #667eea, #f093fb, #4facfe); background-size: 200% 200%; animation: aurora-flow 6s ease infinite; color: #fff; }
 :root[data-theme="aurora"] .btn-primary:not(.btn-ghost), :root[data-theme="aurora"] .send-btn:not(.send-btn-stop) { background: linear-gradient(135deg, #667eea, #a855f7); border: none; color: #fff; }
+
+/* 插件与技能清单（设置 → 数据与关于） */
+.extension-item { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 13px; }
+.extension-name { font-weight: 600; white-space: nowrap; }
+.extension-detail { color: var(--fg-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
