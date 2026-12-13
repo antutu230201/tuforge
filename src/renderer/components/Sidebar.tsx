@@ -7,6 +7,7 @@ import type { ThreadData } from '../logic/threads'
 import { StatusDot } from './Message'
 import { basename, formatMoney } from '../logic/format'
 import { Popover } from './ui'
+import { t, type Language } from '../i18n'
 
 const DAY = 86_400_000
 
@@ -23,7 +24,7 @@ function groupOf(updatedAt: number, now: number): string {
 const GROUP_ORDER = ['今天', '昨天', '最近 7 天', '更早']
 
 export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspace, onPickWorkspace, onSwitchWorkspace, automationCount, runningCount,
-  onOpenAutomations, costToday, costLoaded, onOpenCost, onOpenSettings, theme, onToggleTheme, onSelect, onNew, onTogglePin, onRename, onRemove, onToggleCollapsed
+  onOpenAutomations, language = 'zh', costToday, costLoaded, onOpenCost, onOpenSettings, theme, onToggleTheme, onSelect, onNew, onTogglePin, onRename, onRemove, onToggleCollapsed
 }: {
   threads: ThreadData[]
   activeId: string
@@ -39,6 +40,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
   /** 正在跑的任务数（含等审批） */
   runningCount: number
   onOpenAutomations: () => void
+  language?: Language
   /** 今天的花费（人民币）；没数据时为 null */
   costToday: number | null
   costLoaded: boolean
@@ -119,7 +121,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
           )}
         </div>
         <button type="button" className="sidebar-action" data-testid="new-thread" onClick={onNew}>
-          <Plus size={15} /><span>新任务</span><kbd className="kbd sidebar-kbd">Ctrl+N</kbd>
+          <Plus size={15} /><span>{t(language, 'sidebar.newTask')}</span><kbd className="kbd sidebar-kbd">Ctrl+N</kbd>
         </button>
         <button type="button" className="sidebar-action" data-testid="open-automations" onClick={onOpenAutomations}>
           <CalendarClock size={15} /><span>定时任务</span>

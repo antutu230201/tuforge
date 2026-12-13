@@ -10,16 +10,18 @@ import { THEMES, recentWorkspaces, rememberWorkspace, type Prefs } from '../pref
 import { basename } from '../logic/format'
 import { Dialog, DialogBody, Field, SectionTitle, Switch } from './ui'
 import { MockNotice } from './MockNotice'
+import { t, type Language } from '../i18n'
+import type { ExtensionInfo } from '../../agent/extensions'
 
 type Tab = 'model' | 'project' | 'worktree' | 'appearance' | 'about'
 type ToastLevel = 'info' | 'success' | 'error'
 
-const TABS: Array<{ id: Tab; label: string; icon: React.JSX.Element }> = [
-  { id: 'model', label: '模型', icon: <Server size={15} /> },
-  { id: 'project', label: '项目', icon: <FolderOpen size={15} /> },
-  { id: 'worktree', label: '工作树', icon: <GitBranch size={15} /> },
-  { id: 'appearance', label: '外观', icon: <Palette size={15} /> },
-  { id: 'about', label: '数据与关于', icon: <Sparkles size={15} /> }
+const TABS: Array<{ id: Tab; icon: React.JSX.Element }> = [
+  { id: 'model', icon: <Server size={15} /> },
+  { id: 'project', icon: <FolderOpen size={15} /> },
+  { id: 'worktree', icon: <GitBranch size={15} /> },
+  { id: 'appearance', icon: <Palette size={15} /> },
+  { id: 'about', icon: <Sparkles size={15} /> }
 ]
 
 export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose, onToast, initialTab = 'model' }: {
@@ -102,13 +104,13 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
   const isMock = settings.preset === 'mock'
 
   return (
-    <Dialog title="设置" onClose={onClose} width={760} subtitle="改动会立刻保存">
+    <Dialog title={t(prefs.language, 'settings.title')} onClose={onClose} width={760} subtitle="改动会立刻保存">
       <DialogBody className="settings">
         <nav className="settings-nav" aria-label="设置分类">
           {TABS.map((item) => (
             <button key={item.id} type="button" className={`settings-tab ${tab === item.id ? 'settings-tab-on' : ''}`} data-testid={`settings-tab-${item.id}`}
               aria-current={tab === item.id} onClick={() => setTab(item.id)}>
-              {item.icon}<span>{item.label}</span>
+              {item.icon}<span>{t(prefs.language, `settings.tab.${item.id}`)}</span>
             </button>
           ))}
         </nav>
@@ -182,6 +184,11 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
                       )
                     })}
                   </div>
+                  <SectionTitle>语音输入</SectionTitle>
+                  <Field label="转写模型" hint="录音会发到当前服务商的 /audio/transcriptions 接口转成文字。服务商没这个接口时会明确报错；也可以用系统输入法的语音输入代替。">
+                    <input data-testid="settings-voice-model" defaultValue={settings.voiceModel ?? ''} key={`voice-${settings.voiceModel ?? ''}`}
+                      placeholder="whisper-1" onBlur={(event) => save({ voiceModel: event.target.value.trim() })} />
+                  </Field>
                   <button type="button" className="btn btn-ghost settings-import" onClick={() => { void importExisting() }}>
                     从 cc-switch / Claude Code / Codex 导入配置
                   </button>
@@ -241,7 +248,7 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
 
           {tab === 'appearance' && (
             <>
-              <SectionTitle>外观主题</SectionTitle>
+              <SectionTitle>{t(prefs.language, 'appearance.theme')}</SectionTitle>
               <div className="theme-grid" role="radiogroup" aria-label="外观主题">
                 {THEMES.map((item) => (
                   <button key={item.id} type="button" role="radio" aria-checked={prefs.theme === item.id}
@@ -253,7 +260,17 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
                   </button>
                 ))}
               </div>
-              <SectionTitle right={<span className="section-title-aside">{prefs.fontSize}px</span>}>对话字号</SectionTitle>
+              <SectionTitle>{t(prefs.language, 'appearance.language')}</SectionTitle>
+              <div className="segmented" role="radiogroup" aria-label="界面语言">
+                {(['zh', 'en'] as Language[]).map((lang) => (
+                  <button key={lang} type="button" role="radio" aria-checked={prefs.language === lang} data-testid={`language-${lang}`}
+                    className={`segment ${prefs.language === lang ? 'segment-on' : ''}`} onClick={() => onUpdatePrefs({ language: lang })}>
+                    {lang === 'zh' ? '简体中文' : 'English'}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-note">{t(prefs.language, 'appearance.languageHint')}</p>
+              <SectionTitle right={<span className="section-title-aside">{prefs.fontSize}px</span>}>{t(prefs.language, 'appearance.fontSize')}</SectionTitle>
               <input type="range" min={13} max={19} step={1} value={prefs.fontSize} aria-label="对话字号" data-testid="font-size"
                 onChange={(event) => onUpdatePrefs({ fontSize: Number(event.target.value) })} />
               <SectionTitle>输入框默认工作环境</SectionTitle>
@@ -279,6 +296,8 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
               <button type="button" className="btn" data-testid="install-cost-mcp" onClick={() => { void installCostMcp() }}>
                 <Wallet size={14} />把成本管家加到 MCP
               </button>
+              <SectionTitle>插件与技能</SectionTitle>
+              <ExtensionsList workspace={settings.workspace} />
               <SectionTitle>数据</SectionTitle>
               <Field label="应用数据目录" hint="设置、对话记录、成本账本、工作树都在这里。想备份或者彻底清空，关掉应用后处理这个目录。">
                 <span className="field-inline">
@@ -301,6 +320,32 @@ export function SettingsDialog({ settings, prefs, onSave, onUpdatePrefs, onClose
         </div>
       </DialogBody>
     </Dialog>
+  )
+}
+
+
+/** 当前工作区会加载的 Skills / MCP 清单，方便确认插件接上了没有 */
+function ExtensionsList({ workspace }: { workspace: string }): React.JSX.Element {
+  const [items, setItems] = useState<ExtensionInfo[] | null>(null)
+  const load = (): void => { api().listExtensions().then(setItems).catch(() => setItems([])) }
+  useEffect(load, [workspace])
+  return (
+    <div data-testid="extensions-list">
+      <p className="settings-note settings-lead">
+        Skills 放在项目的 .tuforge/skills/&lt;名字&gt;/SKILL.md；MCP 写在 ~/.tuforge/mcp.json 或项目的 .tuforge/mcp.json。
+        下面是当前工作区实际会加载的（只读配置，MCP 在发消息时才连接）。
+      </p>
+      {items === null && <p className="settings-note">正在读取…</p>}
+      {items?.length === 0 && <p className="settings-note" data-testid="extensions-empty">还没有 Skills 或 MCP。把成本管家加到 MCP 后这里会出现一条。</p>}
+      {items?.map((item) => (
+        <div key={`${item.kind}-${item.name}-${item.source}`} className="extension-item" data-testid="extension-item">
+          <span className={`status-dot ${item.enabled ? 'status-done' : 'status-blocked'}`} />
+          <span className="extension-name">{item.kind === 'skill' ? 'Skill' : 'MCP'} · {item.name}</span>
+          <span className="extension-detail" title={item.source}>{item.enabled ? '已启用' : '未启用'} · {item.detail}</span>
+        </div>
+      ))}
+      <button type="button" className="btn btn-ghost" data-testid="extensions-refresh" onClick={load}>刷新清单</button>
+    </div>
   )
 }
 

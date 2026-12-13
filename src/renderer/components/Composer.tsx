@@ -8,24 +8,16 @@ import type { FollowUp } from '../logic/threads'
 import { suggestCommands, type Command } from '../logic/commands'
 import { api, errorMessage } from '../api'
 import { ModelPicker } from './ModelPicker'
+import { t, type Language } from '../i18n'
 import { Popover } from './ui'
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 const FILE_MENU_LIMIT = 8
 
-/** 浏览器自带的语音识别（Web Speech API）。Electron 里不一定能用，用之前先看有没有 */
-interface SpeechRecognizer {
-  lang: string
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null
-  onerror: ((event: { error?: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-}
-const speechRecognition = (): (new () => SpeechRecognizer) | null =>
-  (window as unknown as { SpeechRecognition?: new () => SpeechRecognizer }).SpeechRecognition ??
-  (window as unknown as { webkitSpeechRecognition?: new () => SpeechRecognizer }).webkitSpeechRecognition ??
-  null
+/**
+ * 语音输入走 MediaRecorder 录音 + 服务商转写接口。
+ * 不用 webkitSpeechRecognition：它在 Chrome 里连 Google 云识别，Electron 没那个密钥，一调用就报 network。
+ */
 
 type Menu =
   | { kind: 'command'; items: Command[] }
@@ -35,7 +27,7 @@ type Menu =
 type ToastLevel = 'info' | 'success' | 'error'
 
 export function Composer({ value, onChange, onSend, onStop, busy, followUps, onUnqueue, isolation, isolationLocked, onIsolationChange,
-  settings, onSaveSettings, planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval
+  settings, onSaveSettings, language = 'zh', planMode, onPlanMode, nightQueue, onNightMode, permissionMode, onPermissionMode, sessionId, onOpenAutomations, onToast, onApproval
 }: {
   value: string
   onChange: (value: string) => void
@@ -51,6 +43,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   isolationLocked: boolean
   onIsolationChange: (mode: IsolationMode) => void
   settings: Settings
+  language?: Language
   onSaveSettings: (patch: Partial<Settings>) => Promise<unknown> | unknown
   planMode: boolean
   onPlanMode: (next: boolean) => void
@@ -68,46 +61,65 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
   const wrapRef = useRef<HTMLDivElement>(null)
   const [image, setImage] = useState<string | null>(null)
   const [menu, setMenu] = useState<Menu | null>(null)
-  // 语音输入：正在听的时候按钮高亮，再点一下结束
+  // 语音输入：录音中按钮高亮，再点一下结束并转写
   const [listening, setListening] = useState(false)
-  const recognizerRef = useRef<SpeechRecognizer | null>(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const recorderRef = useRef<MediaRecorder | null>(null)
   const valueRef = useRef(value)
   valueRef.current = value
   // 工作区文件列表：第一次打 @ 时去拿，之后复用
   const filesRef = useRef<string[] | null>(null)
   const canSend = Boolean(value.trim()) || Boolean(image)
 
-  useEffect(() => () => { recognizerRef.current?.stop() }, [])
+  useEffect(() => () => { recorderRef.current?.stream.getTracks().forEach((t) => t.stop()) }, [])
 
-  /** 说一句，识别结果接在输入框后面 */
-  const toggleVoice = (): void => {
-    if (recognizerRef.current) {
-      recognizerRef.current.stop()
+  /** 说一句，录完转成文字接在输入框后面 */
+  const toggleVoice = async (): Promise<void> => {
+    if (recorderRef.current) {
+      recorderRef.current.stop()
       return
     }
-    const Ctor = speechRecognition()
-    if (!Ctor) {
-      onToast('当前环境不支持语音输入', 'error')
+    if (transcribing) return
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      onToast('当前环境不支持录音。可以用系统输入法的语音输入代替。', 'error')
       return
     }
-    const recognizer = new Ctor()
-    recognizer.lang = 'zh-CN'
-    recognizer.onresult = (event) => {
-      const heard = event.results[event.results.length - 1]?.[0]?.transcript.trim()
-      if (!heard) return
-      const base = valueRef.current.replace(/\s+$/, '')
-      onChange(base ? `${base} ${heard}` : heard)
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      onToast('没有麦克风权限，没法语音输入。在系统设置里允许 TuForge 用麦克风，或用系统输入法的语音输入。', 'error')
+      return
     }
-    recognizer.onerror = (event) => {
-      onToast(event.error === 'not-allowed' ? '没有麦克风权限，没法语音输入' : `语音输入没能用起来（${event.error ?? '未知原因'}）`, 'error')
-    }
-    recognizer.onend = () => {
-      recognizerRef.current = null
+    const recorder = new MediaRecorder(stream)
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data) }
+    recorder.onstop = () => {
+      recorderRef.current = null
       setListening(false)
+      stream.getTracks().forEach((t) => t.stop())
+      void (async () => {
+        setTranscribing(true)
+        try {
+          const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })
+          const bytes = new Uint8Array(await blob.arrayBuffer())
+          let binary = ''
+          for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+          const heard = await api().transcribeVoice(btoa(binary), blob.type)
+          const base = valueRef.current.replace(/\s+$/, '')
+          onChange(base ? `${base} ${heard}` : heard)
+        } catch (err) {
+          onToast(errorMessage(err), 'error')
+        } finally {
+          setTranscribing(false)
+          inputRef.current?.focus()
+        }
+      })()
     }
-    recognizerRef.current = recognizer
+    recorderRef.current = recorder
     setListening(true)
-    try { recognizer.start() } catch { /* 已经在听了 */ }
+    recorder.start()
+    onToast('正在录音，说完再点一下麦克风', 'info')
     inputRef.current?.focus()
   }
 
@@ -273,7 +285,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
           rows={1}
           value={value}
           data-testid="composer-input"
-          placeholder={busy ? '任务运行中，现在输入的内容会在这一轮结束后自动发送' : '描述任务，@ 引用文件，/ 查看命令'}
+          placeholder={busy ? '任务运行中，现在输入的内容会在这一轮结束后自动发送' : t(language, 'composer.placeholder')}
           onChange={(event) => {
             onChange(event.target.value)
             updateMenu(event.target.value, event.target.selectionStart ?? event.target.value.length)
@@ -317,8 +329,8 @@ export function Composer({ value, onChange, onSend, onStop, busy, followUps, onU
               <Paperclip size={16} />
               <input type="file" accept="image/*" hidden data-testid="attach-input" onChange={(event) => { addImage(event.target.files?.[0]); event.target.value = '' }} />
             </label>
-            <button type="button" className={`icon-btn ${listening ? 'icon-btn-on' : ''}`} title={listening ? '正在听，点一下结束' : '语音输入'}
-              aria-label="语音输入" aria-pressed={listening} data-testid="voice-input" onClick={toggleVoice}>
+            <button type="button" className={`icon-btn ${listening ? 'icon-btn-on' : ''}`} title={listening ? '正在录音，点一下结束并转成文字' : transcribing ? '正在转写…' : '语音输入（录音后用当前服务商转写）'}
+              aria-label="语音输入" aria-pressed={listening} data-testid="voice-input" onClick={() => { void toggleVoice() }}>
               <Mic size={16} />
             </button>
             {isolationLocked ? (
