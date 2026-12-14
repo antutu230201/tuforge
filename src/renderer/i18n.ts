@@ -177,6 +177,7 @@ const STRINGS = {
   'tool.readOutput': { zh: '读取后台输出', en: 'Read background output' },
   'tool.stopTask': { zh: '停止后台任务', en: 'Stop background task' },
   'tool.openPreview': { zh: '打开预览', en: 'Open preview' },
+  'tool.fetchUrl': { zh: '抓取网页', en: 'Fetch web page' },
   'tool.updatePlan': { zh: '更新计划', en: 'Update plan' },
   'tool.spawnAgent': { zh: '派出子 agent', en: 'Spawn sub-agent' },
   'tool.taskId': { zh: '任务 {id}', en: 'Task {id}' },
