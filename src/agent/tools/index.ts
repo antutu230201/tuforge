@@ -6,6 +6,8 @@ import type { Tool } from '../types'
 import { isLocalUrl } from '../../shared/local-url'
 import { killTree, spawnShell } from '../background'
 import type { BackgroundTasks } from '../background'
+import { fetchUrl } from '../fetch-url'
+import type { FetchUrlOptions } from '../fetch-url'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
 // 遍历时要跳过的目录：除了构建产物，还要挡住系统目录和回收站。
@@ -25,6 +27,8 @@ export interface ToolOptions {
   background?: BackgroundTasks
   /** 在内置浏览器里打开地址；不提供则 open_preview 提示不可用 */
   openPreview?: (url: string) => void
+  /** fetch_url 的测试注入（假 fetch / DNS）；生产环境不传 */
+  fetchUrl?: FetchUrlOptions
 }
 
 /**
@@ -381,6 +385,14 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         if (!options.background) throw new Error('当前环境不支持后台任务')
         return (await options.background.stop(Number(args.task_id))) ? `已结束后台任务 ${args.task_id}` : '后台任务不存在或已结束'
       }
+    },
+    {
+      name: 'fetch_url',
+      description: '抓取一个公开网页并转成纯文本（官方文档、报错说明、Release 页面等）。只接受公网 http/https 地址，本机/内网地址会被拒绝；需要 JS 渲染的页面可能抓不到正文。查资料时优先用它，不要用 run_command curl。',
+      parameters: { type: 'object', properties: { url: { type: 'string', description: '要抓取的完整地址，如 https://example.com/docs' } }, required: ['url'] },
+      // 地址是模型拼的，可能把工作区内容编码进查询串带出去，所以走审批让用户看一眼
+      requiresApproval: true,
+      execute: async (args, signal) => fetchUrl(String(args.url ?? ''), options.fetchUrl, signal)
     },
     {
       name: 'open_preview',
