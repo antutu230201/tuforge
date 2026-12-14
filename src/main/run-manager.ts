@@ -1,6 +1,6 @@
 // 运行管理器：每个线程一次运行。状态机（运行中 / 待确认 / 已完成 / 阻塞）、停止、审批都在这里。
 // 关键点：事件全部带 sessionId；多个线程可以同时跑，互不串台。
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type {
@@ -187,6 +187,23 @@ export class RunManager {
     const thread = this.threadInfo(sessionId)!
     this.deps.emit({ sessionId, type: 'thread-updated', thread })
     return thread
+  }
+
+  /**
+   * 分叉会话（借鉴 Codex/Claude 的 fork）：复制当前历史开一条新线程，
+   * 原线程原样保留。想换个思路试、又不想丢掉已经聊好的上下文时用。
+   * 还没发过消息的草稿没什么可复制的，直接拒绝。
+   */
+  fork(sessionId: string): ThreadInfo {
+    const store = this.deps.store
+    const source = store.entry(sessionId)
+    if (!source) throw new Error('这个线程已经不存在了')
+    if (source.messages.length === 0) throw new Error('这个任务还没发过消息，没什么可分叉的')
+    const base = source.title || this.titleFromHistory(source.messages)
+    const title = `${base.slice(0, MAX_TITLE - 4)}（分叉）`
+    const newId = randomUUID()
+    if (!store.fork(sessionId, newId, title)) throw new Error('分叉失败，请重试')
+    return this.threadInfo(newId)!
   }
 
   /** 老数据没存标题：从第一条用户消息推 */

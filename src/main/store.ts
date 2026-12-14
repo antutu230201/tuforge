@@ -197,6 +197,32 @@ export class SessionStore {
     this.save()
   }
 
+  /**
+   * 分叉一条线程：深拷贝历史到新 id，之后两条各走各的，互不影响。
+   * 只保留项目目录和模型；运行状态、并行组、工作树不带过去——
+   * 工作树是原线程独占的目录，两条线程共用会互相踩文件，分叉默认在本地目录跑。
+   * 源不存在或新 id 已占用时返回 false，不动任何数据。
+   */
+  fork(sourceId: string, newId: string, title: string): boolean {
+    const source = this.sessions[sourceId]
+    if (!source || this.sessions[newId]) return false
+    const now = Date.now()
+    const meta: SessionMeta = {}
+    if (source.meta?.workspace) meta.workspace = source.meta.workspace
+    if (source.meta?.model) meta.model = source.meta.model
+    meta.isolation = 'local'
+    this.sessions[newId] = {
+      // 消息里有嵌套的工具调用/图片，必须深拷贝，浅拷贝会让两条线程共享同一批对象
+      messages: JSON.parse(JSON.stringify(source.messages)) as Message[],
+      title,
+      meta,
+      createdAt: now,
+      updatedAt: now
+    }
+    this.save()
+    return true
+  }
+
   remove(id: string): void {
     delete this.sessions[id]
     this.save()
