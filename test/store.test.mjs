@@ -217,3 +217,45 @@ test('标题：取第一行的前 30 个字，去掉"【定时任务】【计划
   assert.equal(titleFromMessage(''), '新任务')
   assert.equal(Array.from(titleFromMessage('很长'.repeat(40))).length, 30)
 })
+
+test('sessions 分叉：深拷贝历史、只带项目目录和模型，源和分叉互不影响', (t) => {
+  const file = join(setup(t), 'sessions.json')
+  const store = SessionStore.load(file)
+  store.update('src', {
+    title: '修登录',
+    messages: [
+      { role: 'user', content: '修一下登录' },
+      { role: 'assistant', content: '看看', toolCalls: [{ id: 'c1', name: 'read_file', arguments: { path: 'a.js' } }] }
+    ],
+    meta: {
+      workspace: '/proj', model: 'deepseek-v4.1-flash-1017', isolation: 'worktree',
+      worktree: { path: '/wt', branch: 'tuforge/x', root: '/proj' },
+      state: { status: 'done', startedAt: 1, endedAt: 2 }, parallelGroupId: 'g1'
+    }
+  })
+
+  assert.equal(store.fork('src', 'fork1', '修登录（分叉）'), true)
+  assert.equal(store.fork('不存在', 'fork2', 'x'), false, '源不存在不建')
+  assert.equal(store.fork('src', 'fork1', 'x'), false, '新 id 已占用不覆盖')
+
+  const forked = store.entry('fork1')
+  assert.equal(forked.title, '修登录（分叉）')
+  assert.deepEqual(forked.messages, store.messages('src'))
+  assert.equal(forked.meta.workspace, '/proj')
+  assert.equal(forked.meta.model, 'deepseek-v4.1-flash-1017')
+  assert.equal(forked.meta.isolation, 'local', '工作树不共用，分叉回本地目录')
+  assert.equal(forked.meta.worktree, undefined)
+  assert.equal(forked.meta.state, undefined, '运行状态不带过去')
+  assert.equal(forked.meta.parallelGroupId, undefined)
+
+  // 深拷贝：改分叉里的嵌套对象，源不受影响；分叉继续聊也不串到源
+  forked.messages[1].toolCalls[0].arguments.path = '改过了.js'
+  assert.equal(store.messages('src')[1].toolCalls[0].arguments.path, 'a.js')
+  store.update('fork1', { messages: [...store.messages('fork1'), { role: 'user', content: '换个思路' }] })
+  assert.equal(store.messages('src').length, 2)
+  assert.equal(store.messages('fork1').length, 3)
+
+  // 落盘后重读还在
+  const reloaded = SessionStore.load(file)
+  assert.equal(reloaded.entry('fork1').title, '修登录（分叉）')
+})

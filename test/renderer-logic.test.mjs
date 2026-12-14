@@ -519,3 +519,14 @@ test('时间、时长、金额的显示', () => {
   assert.equal(shortenPath(long), long, '没超过上限的路径原样显示')
   assert.equal(shortenPath('C:\\a'), 'C:\\a', '短的路径不省略')
 })
+
+test('分叉 insert：新线程插到最前并切过去，重复 insert 只切换不重复建', () => {
+  let state = boot([info('a'), info('b')])
+  state = threadsReducer(state, { type: 'insert', thread: info('fork1', { title: '任务 a（分叉）' }) })
+  assert.equal(state.activeId, 'fork1')
+  assert.deepEqual(state.order, ['fork1', 'a', 'b'])
+  assert.equal(state.threads.fork1.title, '任务 a（分叉）')
+  assert.equal(needsHistory(state.threads.fork1), true, '历史还没拉，切过去时要拉')
+  const again = threadsReducer(state, { type: 'insert', thread: info('fork1') })
+  assert.deepEqual(again.order, ['fork1', 'a', 'b'], '重复 insert 不产生第二条')
+})
