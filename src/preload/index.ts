@@ -46,6 +46,7 @@ export const api = {
   /** 所有线程（按最近更新排序）。不含消息内容，历史在打开时按需加载 */
   listThreads: (): Promise<ThreadInfo[]> => call('chat:list'),
   threadMessages: (sessionId: string): Promise<Message[]> => call('chat:messages', sessionId),
+  forkThread: (sessionId: string): Promise<ThreadInfo> => call('chat:fork', sessionId),
   renameThread: (sessionId: string, title: string): Promise<ThreadInfo> => call('chat:rename', sessionId, title),
   /** 把老版本存在浏览器里的会话导入进来，返回新导入的条数 */
   importLegacyThreads: (threads: LegacyThread[]): Promise<number> => call('chat:import-legacy', threads),
