@@ -77,6 +77,8 @@ export type ThreadsAction =
   /** 没能重新生成：把撤掉的回答放回去 */
   | { type: 'restore-turn'; sessionId: string; items: ChatItem[] }
   | { type: 'upsert'; thread: ThreadInfo }
+  /** 分叉出来的新线程：插到列表最前并直接切过去看 */
+  | { type: 'insert'; thread: ThreadInfo }
   | { type: 'rename'; sessionId: string; title: string }
   | { type: 'remove'; sessionId: string }
   | { type: 'toggle-pin'; sessionId: string }
@@ -316,6 +318,15 @@ export function threadsReducer(state: ThreadsState, action: ThreadsAction): Thre
       const existing = state.threads[action.thread.id]
       if (existing) return reduceEvent(state, existing, { sessionId: existing.id, type: 'thread-updated', thread: action.thread })
       return { ...state, threads: { ...state.threads, [action.thread.id]: fromInfo(action.thread, false) }, order: [...state.order, action.thread.id] }
+    }
+    case 'insert': {
+      if (state.threads[action.thread.id]) return { ...state, activeId: action.thread.id }
+      return {
+        ...state,
+        activeId: action.thread.id,
+        threads: { ...state.threads, [action.thread.id]: fromInfo(action.thread, false) },
+        order: [action.thread.id, ...state.order]
+      }
     }
     case 'truncate-turn': {
       const thread = state.threads[action.sessionId]
