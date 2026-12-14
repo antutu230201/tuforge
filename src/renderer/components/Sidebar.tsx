@@ -1,7 +1,7 @@
 // 侧栏：项目切换、新任务、搜索、定时任务入口、任务列表（带状态点，按时间分组）。
 import { useMemo, useRef, useState } from 'react'
 import {
-  ChevronRight, Folder, Moon, Pencil, Pin, PinOff, Plus, Search, Settings, Sun, Trash2, Wallet, X, CalendarClock
+  ChevronRight, Copy, Folder, Moon, Pencil, Pin, PinOff, Plus, Search, Settings, Sun, Trash2, Wallet, X, CalendarClock
 } from 'lucide-react'
 import { matchesStatus, statusCounts, type StatusFilter, type ThreadData } from '../logic/threads'
 import { StatusDot } from './Message'
@@ -24,7 +24,7 @@ function groupOf(updatedAt: number, now: number): StringKey {
 const GROUP_ORDER: StringKey[] = ['sidebar.groupToday', 'sidebar.groupYesterday', 'sidebar.groupWeek', 'sidebar.groupOlder']
 
 export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspace, onPickWorkspace, onSwitchWorkspace, automationCount, runningCount,
-  onOpenAutomations, costToday, costLoaded, onOpenCost, onOpenSettings, theme, onToggleTheme, onSelect, onNew, onTogglePin, onRename, onRemove, onToggleCollapsed
+  onOpenAutomations, costToday, costLoaded, onOpenCost, onOpenSettings, theme, onToggleTheme, onSelect, onNew, onTogglePin, onRename, onRemove, onFork, onToggleCollapsed
 }: {
   threads: ThreadData[]
   activeId: string
@@ -52,6 +52,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
   onTogglePin: (sessionId: string) => void
   onRename: (sessionId: string, title: string) => void
   onRemove: (sessionId: string) => void
+  onFork: (sessionId: string) => void
   onToggleCollapsed: () => void
 }): React.JSX.Element {
   const { t } = useI18n()
@@ -153,7 +154,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
           <>
             <div className="side-label">{t('sidebar.pinned')}</div>
             {pinned.map((thread) => (
-              <ThreadRow key={thread.id} thread={thread} active={thread.id === activeId} onSelect={onSelect} onTogglePin={onTogglePin} onRename={onRename} onRemove={onRemove} />
+              <ThreadRow key={thread.id} thread={thread} active={thread.id === activeId} onSelect={onSelect} onTogglePin={onTogglePin} onRename={onRename} onRemove={onRemove} onFork={onFork} />
             ))}
           </>
         )}
@@ -161,7 +162,7 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
           <div key={group.name} className="thread-group">
             <div className="side-label">{t(group.name)}</div>
             {group.items.map((thread) => (
-              <ThreadRow key={thread.id} thread={thread} active={thread.id === activeId} onSelect={onSelect} onTogglePin={onTogglePin} onRename={onRename} onRemove={onRemove} />
+              <ThreadRow key={thread.id} thread={thread} active={thread.id === activeId} onSelect={onSelect} onTogglePin={onTogglePin} onRename={onRename} onRemove={onRemove} onFork={onFork} />
             ))}
           </div>
         ))}
@@ -183,13 +184,14 @@ export function Sidebar({ threads, activeId, collapsed, query, onQuery, workspac
   )
 }
 
-function ThreadRow({ thread, active, onSelect, onTogglePin, onRename, onRemove }: {
+function ThreadRow({ thread, active, onSelect, onTogglePin, onRename, onRemove, onFork }: {
   thread: ThreadData
   active: boolean
   onSelect: (sessionId: string) => void
   onTogglePin: (sessionId: string) => void
   onRename: (sessionId: string, title: string) => void
   onRemove: (sessionId: string) => void
+  onFork: (sessionId: string) => void
 }): React.JSX.Element {
   const { t } = useI18n()
   const [editing, setEditing] = useState(false)
@@ -239,6 +241,11 @@ function ThreadRow({ thread, active, onSelect, onTogglePin, onRename, onRemove }
         <button type="button" className="icon-btn icon-btn-xs" title={t('common.rename')} aria-label={t('common.rename')} data-testid="rename-thread" onClick={() => setEditing(true)}>
           <Pencil size={13} />
         </button>
+        {!thread.draft && (
+          <button type="button" className="icon-btn icon-btn-xs" title={t('sidebar.forkTask')} aria-label={t('sidebar.forkTask')} data-testid="fork-thread" onClick={() => onFork(thread.id)}>
+            <Copy size={13} />
+          </button>
+        )}
         <button type="button" className="icon-btn icon-btn-xs icon-btn-danger" title={t('sidebar.deleteTask')} aria-label={t('sidebar.deleteTask')} data-testid="remove-thread" onClick={() => onRemove(thread.id)}>
           <Trash2 size={13} />
         </button>
