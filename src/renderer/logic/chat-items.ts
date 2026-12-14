@@ -245,6 +245,7 @@ const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   read_output: 'tool.readOutput',
   stop_task: 'tool.stopTask',
   open_preview: 'tool.openPreview',
+  fetch_url: 'tool.fetchUrl',
   update_plan: 'tool.updatePlan',
   spawn_agent: 'tool.spawnAgent'
 }
@@ -270,6 +271,7 @@ export function toolDetail(name: string, args: Record<string, unknown>, lang: La
     case 'stop_task':
       return args.task_id !== undefined ? t(lang, 'tool.taskId', { id: String(args.task_id) }) : ''
     case 'open_preview':
+    case 'fetch_url':
       return String(args.url ?? '')
     default:
       return ''
