@@ -448,6 +448,15 @@ export default function App(): React.JSX.Element {
       }
     },
     togglePin: (sessionId: string): void => dispatch({ type: 'toggle-pin', sessionId }),
+    forkThread: async (sessionId: string): Promise<void> => {
+      try {
+        const thread = await api().forkThread(sessionId)
+        dispatch({ type: 'insert', thread })
+        toastRef.current(tr('sidebar.forked'), 'success')
+      } catch (err) {
+        toastRef.current(errorMessage(err), 'error')
+      }
+    },
     unqueue: (id: string): void => dispatch({ type: 'unqueue', id }),
     sendNightQueued: (): void => {
       if (!nightQueued) return
@@ -675,6 +684,7 @@ export default function App(): React.JSX.Element {
         onTogglePin={actions.togglePin}
         onRename={(sessionId, title) => { void actions.renameThread(sessionId, title) }}
         onRemove={(sessionId) => { void actions.removeThread(sessionId) }}
+        onFork={(sessionId) => { void actions.forkThread(sessionId) }}
         onToggleCollapsed={() => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })}
       />
       <main className="main">

@@ -103,6 +103,8 @@ const STRINGS = {
   'sidebar.unread': { zh: '有新动静', en: 'New activity' },
   'sidebar.pin': { zh: '置顶', en: 'Pin' },
   'sidebar.unpin': { zh: '取消置顶', en: 'Unpin' },
+  'sidebar.forkTask': { zh: '分叉任务（复制历史开新线程）', en: 'Fork task (copy history into a new thread)' },
+  'sidebar.forked': { zh: '已分叉出新任务，原任务保留不动', en: 'Forked into a new task; the original is untouched' },
   'sidebar.deleteTask': { zh: '删除任务', en: 'Delete task' },
 
   // ───────────── 顶栏 ─────────────
