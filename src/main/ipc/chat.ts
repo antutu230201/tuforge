@@ -14,6 +14,8 @@ export function registerChatIpc(ctx: AppContext): void {
 
   handle(trusted, 'chat:rename', (sessionId: string, title: string) => ctx.runs.rename(sessionId, requireString(title, '标题')))
 
+  handle(trusted, 'chat:fork', (sessionId: string) => ctx.runs.fork(requireString(sessionId, '线程')))
+
   handle(trusted, 'chat:reset', (sessionId: string) => {
     ctx.runs.reset(requireString(sessionId, '线程'))
     return true
