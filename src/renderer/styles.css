@@ -340,7 +340,8 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .thread-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
 .thread-item-draft .thread-title { color: var(--fg-muted); }
 .thread-tag { padding: 0 5px; border-radius: 4px; background: var(--info-soft); color: var(--info); font-size: 10.5px; line-height: 16px; flex: 0 0 auto; }
-.thread-actions { position: absolute; right: 4px; display: flex; align-items: center; gap: 1px; padding-left: 18px; opacity: 0; background: linear-gradient(90deg, transparent, var(--bg-sidebar) 30%); transition: opacity .12s; }
+.thread-actions { position: absolute; right: 4px; display: flex; align-items: center; gap: 1px; padding-left: 18px; opacity: 0; pointer-events: none; background: linear-gradient(90deg, transparent, var(--bg-sidebar) 30%); transition: opacity .12s; }
+.thread-actions button { pointer-events: auto; }
 .thread-item:hover .thread-actions, .thread-item-editing .thread-actions { opacity: 1; }
 .thread-item-active .thread-actions { background: linear-gradient(90deg, transparent, var(--bg-active) 30%); }
 .thread-item:hover:not(.thread-item-active) .thread-actions { background: linear-gradient(90deg, transparent, var(--bg-hover) 30%); }
