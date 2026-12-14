@@ -1,7 +1,7 @@
 // 推理强度参数 + 语音转写：全用本地 mock fetch 抓请求体，不连任何真实服务商。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OpenAICompatProvider, effortParams } from '../src/agent/providers/openai-compat.ts'
+import { OpenAICompatProvider, effortParams, retryDelayMs } from '../src/agent/providers/openai-compat.ts'
 import { transcribeAudio, transcriptionUrl } from '../src/agent/transcribe.ts'
 
 /** 假服务商：记录请求体，返回一句固定回复 */
@@ -174,4 +174,58 @@ test('语音转写：没 Key / 服务商没这个接口时给出能看懂的提�
     }),
     /没有语音转写接口/
   )
+})
+
+test('retryDelayMs：尊重 Retry-After（秒数/日期/上限），没给时退避加抖动', () => {
+  const noJitter = () => 0
+  assert.equal(retryDelayMs(0, '5', 0, noJitter), 5000)
+  assert.equal(retryDelayMs(0, '0', 0, noJitter), 250)
+  assert.equal(retryDelayMs(0, '3600', 0, noJitter), 60_000, '等太久封顶 60 秒')
+  const now = Date.parse('Wed, 01 Jan 2025 00:00:00 GMT')
+  assert.equal(retryDelayMs(0, 'Wed, 01 Jan 2025 00:00:10 GMT', now, noJitter), 10_000)
+  assert.equal(retryDelayMs(0, null, 0, noJitter), 2000)
+  assert.equal(retryDelayMs(1, 'garbage', 0, noJitter), 4000, '解析不了就走自己的退避')
+  assert.equal(retryDelayMs(0, null, 0, () => 1), 2500, '抖动最多 +25%')
+})
+
+test('429 带 Retry-After: 0 时快速重试成功；一直限流则报限流且不等满退避', async () => {
+  let calls = 0
+  const flaky = async () => {
+    calls++
+    if (calls === 1) return new Response('slow down', { status: 429, headers: { 'Retry-After': '0' } })
+    return new Response(JSON.stringify({ choices: [{ message: { content: '好' } }] }), { status: 200 })
+  }
+  const provider = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm', fetchImpl: flaky
+  })
+  const reply = await provider.chat([{ role: 'user', content: 'hi' }], [])
+  assert.equal(reply.content, '好')
+  assert.equal(calls, 2)
+
+  calls = 0
+  const alwaysLimited = async () => {
+    calls++
+    return new Response('slow down', { status: 429, headers: { 'Retry-After': '0' } })
+  }
+  const provider2 = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm', fetchImpl: alwaysLimited
+  })
+  const started = Date.now()
+  await assert.rejects(provider2.chat([{ role: 'user', content: 'hi' }], []), /限流（429）/)
+  assert.equal(calls, 3)
+  assert.ok(Date.now() - started < 3000, '按 Retry-After 等且最后一次不再白等，不该拖到旧退避的 12 秒')
+})
+
+test('等 Retry-After 期间点停止：立刻醒来，不等满 30 秒', async () => {
+  const limited = async () => new Response('slow down', { status: 429, headers: { 'Retry-After': '30' } })
+  const provider = new OpenAICompatProvider({
+    id: 'custom', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'mock', model: 'm', fetchImpl: limited
+  })
+  const controller = new AbortController()
+  provider.signal = controller.signal
+  const started = Date.now()
+  const pending = provider.chat([{ role: 'user', content: 'hi' }], [])
+  setTimeout(() => controller.abort(), 50)
+  await assert.rejects(pending)
+  assert.ok(Date.now() - started < 3000, '停止应打断退避等待')
 })
