@@ -183,11 +183,13 @@ export class OpenAICompatProvider implements ModelProvider {
     }
   }
 
-  /** 发请求；网络错误、429、5xx 自动重试，最多 3 次 */
+  /** 发请求；网络错误、429、5xx 自动重试，最多 3 次，等待时长尊重服务商的 Retry-After */
   private async post(body: Record<string, unknown>, signal: AbortSignal, watchdog: Watchdog): Promise<Response> {
     let lastErr: unknown
+    let lastStatus = 0
     for (let attempt = 0; attempt < 3; attempt++) {
       if (signal.aborted) break
+      let retryAfter: string | null = null
       try {
         watchdog.kick()
         const res = await (this.config.fetchImpl ?? fetch)(`${this.config.baseUrl}/chat/completions`, {
@@ -200,17 +202,55 @@ export class OpenAICompatProvider implements ModelProvider {
           body: JSON.stringify(body)
         })
         if (res.ok || (res.status !== 429 && res.status < 500)) return res
+        lastStatus = res.status
+        retryAfter = res.headers.get('retry-after')
         lastErr = new Error(`模型 API 错误 ${res.status}`)
       } catch (e) {
         lastErr = e
         // 被中止（用户停止或超时）：没有重试的意义，直接交给上层判断
         if (signal.aborted) throw e
       }
-      await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+      if (attempt === 2) break // 最后一次失败直接报错，不再白等一轮退避
+      // 等待期间停掉看门狗：Retry-After 最长等 60 秒，别被 90 秒空闲判定误杀；
+      // 用户点停止则立刻醒来，不用等满退避时长
+      watchdog.stop()
+      await sleepAbortable(retryDelayMs(attempt, retryAfter), signal)
     }
     if (signal.aborted) throw lastErr ?? new Error('已停止')
+    if (lastStatus === 429) throw new Error('模型服务限流（429），自动重试后仍被拒绝，请稍后再试，或换个模型/服务商')
     throw new Error('连不上模型服务，请检查网络、接口地址和 API Key（' + (lastErr instanceof Error ? lastErr.message : String(lastErr)) + '）')
   }
+}
+
+/**
+ * 重试前等多久：服务商给了 Retry-After（秒数或 HTTP 日期）就按它等，
+ * 这是限流时最不惹麻烦的做法（Claude Code / Codex 同样尊重这个头）；
+ * 上限 60 秒，超过就当它没给、走自己的退避，免得界面长时间装死。
+ * 没给时用 2s/4s 线性退避再加最多 25% 抖动，避免多个任务同一时刻一起重试。
+ */
+export function retryDelayMs(attempt: number, retryAfter: string | null, now = Date.now(), random: () => number = Math.random): number {
+  if (retryAfter) {
+    const seconds = Number(retryAfter)
+    const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - now
+    if (Number.isFinite(ms) && ms > 0) return Math.min(ms, 60_000)
+    if (ms === 0) return 250
+  }
+  const base = 2000 * (attempt + 1)
+  return Math.round(base + base * 0.25 * random())
+}
+
+/** 能被停止信号打断的等待 */
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve()
+    const timer = setTimeout(done, ms)
+    function done(): void {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    signal.addEventListener('abort', done, { once: true })
+  })
 }
 
 function toApiMessage(m: Message): Record<string, unknown> {
