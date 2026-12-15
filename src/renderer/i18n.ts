@@ -167,6 +167,7 @@ const STRINGS = {
   'chat.statusBlocked': { zh: '阻塞', en: 'Blocked' },
   'chat.compacted': { zh: '上下文已压缩：约 {before} → {after} tokens（较早的工具输出被截断或换成摘要）', en: 'Context compacted: about {before} → {after} tokens (older tool output was truncated or summarized)' },
   'tool.listFiles': { zh: '列出文件', en: 'List files' },
+  'tool.glob': { zh: '查找文件', en: 'Find files' },
   'tool.readFile': { zh: '读取文件', en: 'Read file' },
   'tool.grep': { zh: '搜索', en: 'Search' },
   'tool.editFile': { zh: '修改文件', en: 'Edit file' },
