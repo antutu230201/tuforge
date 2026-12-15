@@ -235,6 +235,7 @@ export const isActive = (status: string | undefined): boolean => status === 'run
 
 const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   list_files: 'tool.listFiles',
+  glob: 'tool.glob',
   read_file: 'tool.readFile',
   grep: 'tool.grep',
   edit_file: 'tool.editFile',
@@ -264,6 +265,7 @@ export function toolDetail(name: string, args: Record<string, unknown>, lang: La
     case 'run_command':
       return String(args.command ?? '').split('\n')[0]
     case 'grep':
+    case 'glob':
       return String(args.pattern ?? '')
     case 'list_files':
       return args.dir ? String(args.dir) : ''
