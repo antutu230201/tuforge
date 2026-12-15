@@ -117,6 +117,34 @@ async function walk(dir: string, base: string, out: string[], limit: number): Pr
   }
 }
 
+/**
+ * glob 模式转正则（借鉴 Claude Code 的 Glob）：** 跨目录、* 不跨目录、? 单字符、{a,b} 二选一。
+ * 模式里没有 / 时按文件名匹配任意深度（如 *.ts），这样 grep 的 glob 参数和 glob 工具共用一套规则；
+ * 以前 grep 的 glob 只做后缀比较，src/*.ts 这种写法会静默匹配不到任何文件。
+ */
+export function globToRegExp(pattern: string): RegExp {
+  const pat = pattern.replace(/\\/g, '/').replace(/^\.\//, '')
+  let re = ''
+  for (let i = 0; i < pat.length; i++) {
+    const c = pat[i]
+    if (c === '*') {
+      if (pat[i + 1] === '*') {
+        // **/ 匹配零个或多个目录层级，单独 ** 匹配任意路径
+        if (pat[i + 2] === '/') { re += '(?:[^/]+/)*'; i += 2 } else { re += '.*'; i += 1 }
+      } else re += '[^/]*'
+    } else if (c === '?') re += '[^/]'
+    else if (c === '{') {
+      const end = pat.indexOf('}', i)
+      if (end < 0) re += '\\{'
+      else {
+        re += '(?:' + pat.slice(i + 1, end).split(',').map((s) => s.replace(/[.*+^$()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('|') + ')'
+        i = end
+      }
+    } else re += c.replace(/[.*+^$()|[\]\\]/g, '\\$&')
+  }
+  return new RegExp(pat.includes('/') ? `^${re}$` : `(^|/)${re}$`)
+}
+
 async function git(workspace: string, args: string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
     execFile('git', args, { cwd: workspace, timeout: 30_000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -183,6 +211,36 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       }
     },
     {
+      name: 'glob',
+      description: '按文件名模式找文件，如 src/**/*.tsx、**/*.test.mjs、*.md。只返回匹配的路径（最近改动的排前面），比 list_files 全量列出省上下文；找某类文件时优先用它。',
+      parameters: {
+        type: 'object',
+        properties: {
+          pattern: { type: 'string', description: 'glob 模式：** 跨目录、* 不跨目录、{a,b} 二选一；没有 / 时按文件名匹配任意深度' },
+          dir: { type: 'string', description: '只在这个子目录里找，默认整个工作区' }
+        },
+        required: ['pattern']
+      },
+      requiresApproval: false,
+      execute: async (args) => {
+        const pattern = String(args.pattern ?? '').trim()
+        if (!pattern) throw new Error('pattern 不能为空，如 src/**/*.ts')
+        const re = globToRegExp(pattern)
+        const dir = resolveInWorkspace(workspace, String(args.dir ?? '.'))
+        const files: string[] = []
+        await walk(dir, resolve(workspace), files, 5000)
+        const matched = files.filter((f) => re.test(f.replace(/\\/g, '/')))
+        if (!matched.length) return `(没有匹配 ${pattern} 的文件)`
+        // 最近改动的排前面：模型找「刚改过的文件」时不用再逐个 stat
+        const withTime = await Promise.all(matched.map(async (f) => {
+          try { return { f, mtime: (await stat(join(workspace, f))).mtimeMs } } catch { return { f, mtime: 0 } }
+        }))
+        withTime.sort((a, b) => b.mtime - a.mtime)
+        const shown = withTime.slice(0, 200).map((x) => x.f)
+        return truncate(shown.join('\n') + (withTime.length > shown.length ? `\n…[共 ${withTime.length} 个匹配，只显示最近改动的 ${shown.length} 个，请缩小模式]` : ''))
+      }
+    },
+    {
       name: 'read_file',
       description: '读取文件内容，可指定行范围。改文件前先读。',
       parameters: {
@@ -212,18 +270,19 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       description: '在工作区搜索代码（正则），返回 文件:行号:内容。找定义、找引用用它。',
       parameters: {
         type: 'object',
-        properties: { pattern: { type: 'string' }, glob: { type: 'string', description: '如 *.ts' } },
+        properties: { pattern: { type: 'string' }, glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' } },
         required: ['pattern']
       },
       requiresApproval: false,
       execute: async (args) => {
         const pattern = new RegExp(String(args.pattern))
+        const globRe = args.glob ? globToRegExp(String(args.glob)) : null
         const files: string[] = []
         await walk(resolve(workspace), resolve(workspace), files, 2000)
         const hits: string[] = []
         for (const f of files) {
           if (hits.length >= 100) break
-          if (args.glob && !f.endsWith(String(args.glob).replace('*', ''))) continue
+          if (globRe && !globRe.test(f.replace(/\\/g, '/'))) continue
           try {
             // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
             const buf = await readFile(join(workspace, f))
