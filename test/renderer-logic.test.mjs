@@ -151,6 +151,8 @@ test('工具行的中文名和重点参数', () => {
   assert.equal(toolDetail('run_command', { command: 'npm test\n&& echo done' }), 'npm test', '多行命令只显示第一行')
   assert.equal(toolDetail('read_output', { task_id: 3, wait_ms: 500 }), '任务 3')
   assert.equal(toolDetail('list_files', {}), '')
+  assert.equal(toolLabel('glob'), '查找文件')
+  assert.equal(toolDetail('glob', { pattern: 'src/**/*.tsx' }), 'src/**/*.tsx')
   assert.equal(toolLabel('fetch_url'), '抓取网页')
   assert.equal(toolDetail('fetch_url', { url: 'https://example.com/docs' }), 'https://example.com/docs')
 })

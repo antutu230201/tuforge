@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { tempDir, write, read, cleanup } from './helpers.mjs'
-import { createTools, resolveInWorkspace, applyEdit, checkDangerousCommand } from '../src/agent/tools/index.ts'
+import { createTools, resolveInWorkspace, applyEdit, checkDangerousCommand, globToRegExp } from '../src/agent/tools/index.ts'
 import { BackgroundTasks } from '../src/agent/background.ts'
 
 const tool = (tools, name) => {
@@ -60,6 +60,38 @@ test('list_files：跳过 node_modules 和检查点目录', async (t) => {
   assert.match(out, /src[\\/]a\.ts/)
   assert.doesNotMatch(out, /node_modules/)
   assert.doesNotMatch(out, /tuforge-checkpoints/)
+})
+
+test('glob：** 跨目录、* 不跨目录、无斜杠按文件名匹配、{a,b} 二选一', async (t) => {
+  assert.ok(globToRegExp('src/**/*.tsx').test('src/a/b.tsx'))
+  assert.ok(globToRegExp('src/**/*.tsx').test('src/b.tsx'), '**/ 匹配零层目录')
+  assert.ok(!globToRegExp('src/*.ts').test('src/a/b.ts'), '* 不跨目录')
+  assert.ok(globToRegExp('*.ts').test('src/deep/a.ts'), '无斜杠按文件名匹配任意深度')
+  assert.ok(globToRegExp('**/*.{ts,tsx}').test('src/a.tsx'))
+  assert.ok(!globToRegExp('**/*.{ts,tsx}').test('src/a.js'))
+
+  const dir = temp(t)
+  write(dir, 'src/a.ts', 'x')
+  write(dir, 'src/deep/b.ts', 'x')
+  write(dir, 'src/deep/c.md', 'x')
+  write(dir, 'node_modules/pkg/d.ts', 'x')
+  const glob = tool(createTools(dir), 'glob')
+  const out = await glob.execute({ pattern: 'src/**/*.ts' })
+  assert.match(out, /src[\\/]a\.ts/)
+  assert.match(out, /src[\\/]deep[\\/]b\.ts/)
+  assert.doesNotMatch(out, /c\.md|node_modules/)
+  assert.match(await glob.execute({ pattern: '**/*.rs' }), /没有匹配/)
+  await assert.rejects(() => glob.execute({ pattern: '  ' }), /不能为空/)
+  await assert.rejects(() => glob.execute({ pattern: '*.ts', dir: '..' }), /路径越界/)
+})
+
+test('grep 的 glob 参数支持 src/**/*.ts 这种路径模式（以前只比后缀会静默无结果）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'src/a.ts', 'needle here')
+  write(dir, 'other/b.ts', 'needle here')
+  const out = await tool(createTools(dir), 'grep').execute({ pattern: 'needle', glob: 'src/**/*.ts' })
+  assert.match(out, /src[\\/]a\.ts/)
+  assert.doesNotMatch(out, /other/)
 })
 
 test('edit_file：改文件，检查点落在指定目录而不是工作区里', async (t) => {
