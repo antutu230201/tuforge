@@ -267,33 +267,59 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'grep',
-      description: '在工作区搜索代码（正则），返回 文件:行号:内容。找定义、找引用用它。',
+      description: '在工作区搜索代码（正则），返回 文件:行号:内容。找定义、找引用用它。' +
+        'context_lines>0 时连同命中行上下几行一起返回（上下文行用 文件-行号- 标记），' +
+        '看清一处命中不用再整文件 read_file，省上下文。ignore_case=true 时不分大小写。',
       parameters: {
         type: 'object',
-        properties: { pattern: { type: 'string' }, glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' } },
+        properties: {
+          pattern: { type: 'string' },
+          glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' },
+          context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10' },
+          ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' }
+        },
         required: ['pattern']
       },
       requiresApproval: false,
       execute: async (args) => {
-        const pattern = new RegExp(String(args.pattern))
+        let pattern: RegExp
+        try {
+          pattern = new RegExp(String(args.pattern), args.ignore_case ? 'i' : '')
+        } catch (e) {
+          throw new Error(`pattern 不是合法正则：${e instanceof Error ? e.message : String(e)}`)
+        }
         const globRe = args.glob ? globToRegExp(String(args.glob)) : null
+        const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
         const files: string[] = []
         await walk(resolve(workspace), resolve(workspace), files, 2000)
-        const hits: string[] = []
+        const out: string[] = []
+        let matchCount = 0
         for (const f of files) {
-          if (hits.length >= 100) break
+          if (matchCount >= 100) break
           if (globRe && !globRe.test(f.replace(/\\/g, '/'))) continue
           try {
             // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
             const buf = await readFile(join(workspace, f))
             if (buf.includes(0)) continue
             const lines = buf.toString('utf8').split('\n')
-            lines.forEach((l, i) => {
-              if (pattern.test(l) && hits.length < 100) hits.push(`${f}:${i + 1}: ${l.trim()}`)
-            })
+            const matched = new Set<number>()
+            lines.forEach((l, i) => { if (pattern.test(l)) matched.add(i) })
+            if (!matched.size) continue
+            // 要展示的行 = 命中行 ± context；相邻命中上下文重叠时去重，断开处用 -- 分隔（ripgrep 风格）
+            const shown = new Set<number>()
+            for (const i of [...matched].slice(0, 100 - matchCount)) {
+              matchCount++
+              for (let j = Math.max(0, i - context); j <= Math.min(lines.length - 1, i + context); j++) shown.add(j)
+            }
+            let prev = -2
+            for (const i of [...shown].sort((a, b) => a - b)) {
+              if (context > 0 && prev >= 0 && i > prev + 1) out.push('--')
+              out.push(matched.has(i) ? `${f}:${i + 1}: ${lines[i].trim()}` : `${f}-${i + 1}- ${lines[i].trim()}`)
+              prev = i
+            }
           } catch { /* 二进制或不可读，跳过 */ }
         }
-        return truncate(hits.join('\n') || '(无匹配)')
+        return truncate(out.join('\n') || '(无匹配)')
       }
     },
     {
