@@ -94,6 +94,23 @@ test('grep 的 glob 参数支持 src/**/*.ts 这种路径模式（以前只比�
   assert.doesNotMatch(out, /other/)
 })
 
+test('grep context_lines：带上下文、重叠去重、断开处分隔；ignore_case 不分大小写', async (t) => {
+  const dir = temp(t)
+  write(dir, 'a.ts', ['l1', 'Needle one', 'l3', 'needle two', 'l5', 'l6', 'l7', 'needle three', 'l9'].join('\n'))
+  const grep = tool(createTools(dir), 'grep')
+  const out = await grep.execute({ pattern: 'needle', ignore_case: true, context_lines: 1 })
+  assert.match(out, /a\.ts:2: Needle one/, 'ignore_case 命中大写')
+  assert.match(out, /a\.ts-1- l1/, '上文用 -行号- 标记')
+  assert.match(out, /a\.ts-3- l3/)
+  assert.equal(out.split('l3').length - 1, 1, '相邻命中的重叠上下文只出现一次')
+  assert.match(out, /\n--\n/, '不相邻的命中组之间有分隔')
+  assert.match(out, /a\.ts:8: needle three/)
+  const plain = await grep.execute({ pattern: 'needle' })
+  assert.doesNotMatch(plain, /Needle one/, '不设 ignore_case 时大小写敏感')
+  assert.doesNotMatch(plain, /l1/, '不设 context_lines 时不带上下文')
+  await assert.rejects(() => grep.execute({ pattern: '([' }), /不是合法正则/)
+})
+
 test('edit_file：改文件，检查点落在指定目录而不是工作区里', async (t) => {
   const dir = temp(t)
   const backupRoot = join(dir, '..', 'tuforge-backup-' + Date.now())
