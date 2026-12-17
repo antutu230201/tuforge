@@ -48,7 +48,24 @@ test('精确替换：CRLF 文件里用 LF 写的 old_text 也能匹配，换行�
 
 test('精确替换：不存在或不唯一时报错', () => {
   assert.throws(() => applyEdit('abc', 'x', 'y'), /不存在/)
-  assert.throws(() => applyEdit('a a', 'a', 'b'), /不唯一/)
+  assert.throws(() => applyEdit('a a', 'a', 'b'), /不唯一.*replace_all/)
+  assert.throws(() => applyEdit('abc', '', 'y'), /不能为空/)
+})
+
+test('edit_file replace_all：批量改名一次替换全部，$ 不被当替换模式，CRLF 保持', async (t) => {
+  assert.equal(applyEdit('foo + foo + barfoo\n', 'foo', 'baz', true), 'baz + baz + barbaz\n')
+  assert.equal(applyEdit('a a', 'a', '$&', true), '$& $&', 'new_text 里的 $& 原样保留')
+  assert.equal(applyEdit('x\r\ny x\r\n', 'x', 'z', true), 'z\r\ny z\r\n')
+  assert.equal(applyEdit('a\nb\na\nb\n', 'a\nb', 'c', true), 'c\nc\n', '多行 old_text 也能全部替换')
+  assert.throws(() => applyEdit('abc', 'x', 'y', true), /不存在/, 'replace_all 找不到照样报错，不静默成功')
+
+  const dir = temp(t)
+  write(dir, 'app.js', 'const oldName = 1\nconsole.log(oldName + oldName)\n')
+  const res = await tool(createTools(dir), 'edit_file').execute({
+    path: 'app.js', old_text: 'oldName', new_text: 'newName', replace_all: true
+  })
+  assert.equal(res, '已编辑 app.js（共替换 3 处）')
+  assert.equal(read(dir, 'app.js'), 'const newName = 1\nconsole.log(newName + newName)\n')
 })
 
 test('list_files：跳过 node_modules 和检查点目录', async (t) => {
