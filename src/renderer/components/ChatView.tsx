@@ -149,7 +149,7 @@ function ApprovalDetail({ name, args }: { name: string; args: Record<string, unk
   if (name === 'edit_file') {
     return (
       <div className="approval-diff">
-        <div className="approval-file">{text(args.path)}</div>
+        <div className="approval-file">{text(args.path)}{args.replace_all === true && <span className="approval-muted">{t('chat.replaceAll')}</span>}</div>
         {text(args.old_text ?? '').split('\n').map((line, i) => <div key={`o${i}`} className="diff-line diff-del"><span className="diff-sign">-</span><span className="diff-text">{line || ' '}</span></div>)}
         {text(args.new_text ?? '').split('\n').map((line, i) => <div key={`n${i}`} className="diff-line diff-add"><span className="diff-sign">+</span><span className="diff-text">{line || ' '}</span></div>)}
       </div>
