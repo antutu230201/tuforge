@@ -148,6 +148,7 @@ const STRINGS = {
   'chat.allow': { zh: '允许', en: 'Allow' },
   'chat.reject': { zh: '拒绝', en: 'Reject' },
   'chat.newFileLines': { zh: '（新文件，{count} 行）', en: '(new file, {count} line|lines)' },
+  'chat.replaceAll': { zh: '（全部替换）', en: '(replace all)' },
   'chat.moreLines': { zh: '… 还有 {count} 行', en: '… {count} more line|lines' },
   'chat.attachmentImage': { zh: '附件图片', en: 'Attached image' },
   'chat.planModeTag': { zh: '计划模式', en: 'Plan mode' },
