@@ -167,7 +167,10 @@ async function checkpoint(dir: string, workspace: string, abs: string): Promise<
  * 精确替换一段文本。replacement 用函数形式，避免 new_text 里的 $& $$ $` 被当成替换模式。
  * 文件是 CRLF 时，把模型给的 LF 换行对齐成 CRLF 再匹配。
  */
-export function applyEdit(content: string, oldText: string, newText: string): string {
+export function applyEditWithCount(
+  content: string, oldText: string, newText: string, replaceAll = false
+): { content: string; count: number } {
+  if (!oldText) throw new Error('old_text 不能为空')
   const find = (needle: string): number => content.indexOf(needle)
   const count = (needle: string): number => content.split(needle).length - 1
   let needle = oldText
@@ -180,8 +183,15 @@ export function applyEdit(content: string, oldText: string, newText: string): st
   }
   const hits = count(needle)
   if (hits === 0) throw new Error('old_text 在文件中不存在，请先 read_file 确认内容')
-  if (hits > 1) throw new Error(`old_text 出现 ${hits} 次不唯一，请提供更多上下文`)
-  return content.replace(needle, () => newText)
+  if (hits > 1 && !replaceAll) {
+    throw new Error(`old_text 出现 ${hits} 次不唯一，请提供更多上下文；确实要全部替换（如批量改名）时设 replace_all=true`)
+  }
+  // split/join 而不是 replaceAll：new_text 里的 $& $$ 不会被当成替换模式
+  return { content: replaceAll ? content.split(needle).join(newText) : content.replace(needle, () => newText), count: hits }
+}
+
+export function applyEdit(content: string, oldText: string, newText: string, replaceAll = false): string {
+  return applyEditWithCount(content, oldText, newText, replaceAll).content
 }
 
 export function createTools(workspace: string, options: ToolOptions = {}): Tool[] {
@@ -324,20 +334,26 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'edit_file',
-      description: '精确替换文件中的一段文本。old_text 必须在文件中唯一出现。',
+      description: '精确替换文件中的一段文本。old_text 默认必须在文件中唯一出现；' +
+        '批量改名、统一换写法这类要替换所有出现处时设 replace_all=true，一次改完不用逐处凑上下文。',
       parameters: {
         type: 'object',
-        properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } },
+        properties: {
+          path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' },
+          replace_all: { type: 'boolean', description: 'true 则替换 old_text 的全部出现处，默认只替换唯一一处' }
+        },
         required: ['path', 'old_text', 'new_text']
       },
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
         const content = await readFile(abs, 'utf8')
-        const next = applyEdit(content, String(args.old_text), String(args.new_text))
+        const { content: next, count } = applyEditWithCount(
+          content, String(args.old_text), String(args.new_text), args.replace_all === true
+        )
         await checkpoint(checkpointDir, workspace, abs)
         await writeFile(abs, next, 'utf8')
-        return `已编辑 ${args.path}`
+        return args.replace_all === true ? `已编辑 ${args.path}（共替换 ${count} 处）` : `已编辑 ${args.path}`
       }
     },
     {
