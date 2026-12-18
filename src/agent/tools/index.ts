@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process'
-import { readdir, readFile, stat, writeFile, mkdir, copyFile } from 'node:fs/promises'
+import { createReadStream } from 'node:fs'
+import { readdir, readFile, stat, writeFile, mkdir, copyFile, open } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import type { Dirent } from 'node:fs'
 import { dirname, isAbsolute, join, resolve, relative, sep } from 'node:path'
 import type { Tool } from '../types'
@@ -86,6 +88,32 @@ function truncate(text: string): string {
   return text.length > MAX_OUTPUT
     ? text.slice(0, MAX_OUTPUT) + `\n…[已截断，共 ${text.length} 字符]`
     : text
+}
+
+/** read_file 不指定范围时一次最多返回的行数（借鉴 Claude Code Read 的默认 2000 行窗口） */
+const READ_DEFAULT_LINES = 2000
+
+/**
+ * 凭据类文件：run_command 早就拦 cat .env / .ssh，但 read_file 和 grep 不走审批，
+ * 以前能直接把密钥读进上下文（再经模型请求发出去）。同一条 deny 规则补到这两处；
+ * .env.example 这类模板文件不含真密钥，放行。
+ */
+export function isSensitiveRelPath(rel: string): boolean {
+  const parts = rel.replace(/\\/g, '/').split('/').filter(Boolean)
+  const base = (parts[parts.length - 1] ?? '').toLowerCase()
+  if (parts.some((p) => ['.ssh', '.aws', '.gnupg'].includes(p.toLowerCase()))) return true
+  if (/^id_(rsa|ed25519|ecdsa|dsa)$/.test(base)) return true
+  if (base === '.env') return true
+  if (base.startsWith('.env.') && !/\.(example|sample|template)$/.test(base)) return true
+  return false
+}
+
+/** read_file 的行号参数：给了就必须是正整数，写错直接报错让模型改，不要静默返回空内容 */
+function positiveLineArg(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new Error(`${name} 必须是正整数（从 1 开始数行），收到的是 ${String(value)}`)
+  return n
 }
 
 /** 路径沙箱：所有文件操作必须落在工作区内，防止 agent 读写系统文件 */
@@ -252,27 +280,71 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'read_file',
-      description: '读取文件内容，可指定行范围。改文件前先读。',
+      description: '读取文件内容（带行号）。改文件前先读。默认一次最多返回 2000 行，' +
+        '大文件用 offset（起始行，从 1 数）+ limit（读几行）分页读，返回末尾会提示共多少行、下一页从哪行接着读；' +
+        '也兼容旧写法 start_line/end_line。已知要看哪一段时只读那一段，省上下文。',
       parameters: {
         type: 'object',
         properties: {
           path: { type: 'string' },
-          start_line: { type: 'number' },
-          end_line: { type: 'number' }
+          offset: { type: 'number', description: '从第几行开始读（从 1 数），默认 1' },
+          limit: { type: 'number', description: '最多读几行，默认 2000' },
+          start_line: { type: 'number', description: '旧写法，等同 offset' },
+          end_line: { type: 'number', description: '旧写法，读到第几行为止（含）' }
         },
         required: ['path']
       },
       requiresApproval: false,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
+        if (isSensitiveRelPath(relative(resolve(workspace), abs))) {
+          throw new Error('这是凭据类文件（.env / .ssh / .aws 等），不读进上下文；确需查看请让用户自己打开，模板文件 .env.example 可以读')
+        }
         const info = await stat(abs)
-        if (info.size > 1_000_000) throw new Error('文件过大（>1MB），请指定行范围分段读')
-        const lines = (await readFile(abs, 'utf8')).split('\n')
-        const start = Math.max(1, Number(args.start_line ?? 1))
-        const end = Math.min(lines.length, Number(args.end_line ?? lines.length))
-        return truncate(
-          lines.slice(start - 1, end).map((l, i) => `${start + i}\t${l}`).join('\n')
-        )
+        if (info.isDirectory()) throw new Error('这是目录不是文件，用 list_files 或 glob 看里面有什么')
+        if (!info.isFile()) throw new Error('这不是普通文件，read_file 读不了')
+        if (info.size === 0) return '(空文件，共 0 行)'
+        // 二进制先拦：图片/dll 当文本读进来只会污染上下文
+        const handle = await open(abs, 'r')
+        try {
+          const head = Buffer.alloc(Math.min(8192, info.size))
+          await handle.read(head, 0, head.length, 0)
+          if (head.includes(0)) throw new Error('这是二进制文件，read_file 只读文本；图片请让用户以附件形式发，程序文件用 run_command 看类型')
+        } finally {
+          await handle.close()
+        }
+        const start = positiveLineArg(args.offset, 'offset') ?? positiveLineArg(args.start_line, 'start_line') ?? 1
+        const limit = positiveLineArg(args.limit, 'limit')
+        const endLine = positiveLineArg(args.end_line, 'end_line')
+        if (endLine !== undefined && endLine < start) {
+          throw new Error(`end_line（${endLine}）比起始行（${start}）还小，没有可读的行`)
+        }
+        const end = limit !== undefined ? start + limit - 1 : (endLine ?? start + READ_DEFAULT_LINES - 1)
+        // 流式逐行读：大日志/大生成文件只把要的那段留在内存里，以前 >1MB 直接拒绝、
+        // 提示「指定行范围分段读」却在看行范围之前就抛错，分段读根本走不通
+        const picked: string[] = []
+        let pickedChars = 0
+        let total = 0
+        let charCapped = false
+        const rl = createInterface({ input: createReadStream(abs, { encoding: 'utf8' }), crlfDelay: Infinity })
+        for await (const line of rl) {
+          total++
+          if (total < start || total > end || charCapped) continue
+          const shown = line.length > MAX_OUTPUT ? line.slice(0, MAX_OUTPUT) + '…[本行过长，已截断]' : line
+          const entry = `${total}\t${shown}`
+          if (picked.length && pickedChars + entry.length > MAX_OUTPUT) { charCapped = true; continue }
+          picked.push(entry)
+          pickedChars += entry.length + 1
+        }
+        if (start > total) return `(文件共 ${total} 行，起始行 ${start} 超出末尾，没有内容；把 offset 改到 ${total} 以内)`
+        const lastShown = start + picked.length - 1
+        let notice = ''
+        if (charCapped) {
+          notice = `\n…[内容太长，只显示第 ${start}–${lastShown} 行（文件共 ${total} 行）；接着读用 offset=${lastShown + 1}，或用 grep 找具体内容]`
+        } else if (lastShown < total) {
+          notice = `\n…[只显示第 ${start}–${lastShown} 行，文件共 ${total} 行；接着读用 offset=${lastShown + 1}]`
+        }
+        return picked.join('\n') + notice
       }
     },
     {
@@ -306,6 +378,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         let matchCount = 0
         for (const f of files) {
           if (matchCount >= 100) break
+          if (isSensitiveRelPath(f)) continue // .env 等凭据文件不进搜索结果，理由同 read_file
           if (globRe && !globRe.test(f.replace(/\\/g, '/'))) continue
           try {
             // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
