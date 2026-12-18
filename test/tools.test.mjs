@@ -128,6 +128,74 @@ test('grep context_lines：带上下文、重叠去重、断开处分隔；ignor
   await assert.rejects(() => grep.execute({ pattern: '([' }), /不是合法正则/)
 })
 
+test('read_file offset/limit：大文件分页读，默认 2000 行带续读提示，旧写法兼容', async (t) => {
+  const dir = temp(t)
+  // 3000 行 × 约 400 字符 ≈ 1.2MB：以前 >1MB 直接拒绝，提示分段读却走不通
+  const lines = Array.from({ length: 3000 }, (_, i) => `line-${i + 1} ` + 'x'.repeat(400))
+  write(dir, 'big.log', lines.join('\n') + '\n')
+  const readFileTool = tool(createTools(dir), 'read_file')
+
+  const page = await readFileTool.execute({ path: 'big.log', offset: 2998, limit: 2 })
+  assert.match(page, /^2998\tline-2998 /m)
+  assert.match(page, /^2999\tline-2999 /m)
+  assert.doesNotMatch(page, /line-3000/)
+  assert.match(page, /文件共 3000 行；接着读用 offset=3000/)
+
+  const legacy = await readFileTool.execute({ path: 'big.log', start_line: 1, end_line: 1 })
+  assert.match(legacy, /^1\tline-1 /)
+  assert.match(legacy, /offset=2/)
+
+  // 不指定范围：行数上限 2000，但字符上限先到，提示里要说清接着从哪行读
+  const whole = await readFileTool.execute({ path: 'big.log' })
+  assert.match(whole, /^1\tline-1 /)
+  assert.match(whole, /只显示第 1–\d+ 行（文件共 3000 行）；接着读用 offset=\d+/)
+  assert.ok(whole.length <= 31_000, '整读不撑爆上下文')
+
+  write(dir, 'many.txt', Array.from({ length: 2500 }, (_, i) => `r${i + 1}`).join('\n'))
+  const capped = await readFileTool.execute({ path: 'many.txt' })
+  assert.match(capped, /^2000\tr2000$/m)
+  assert.doesNotMatch(capped, /^2001\t/m, '默认最多 2000 行')
+  assert.match(capped, /只显示第 1–2000 行，文件共 2500 行；接着读用 offset=2001/)
+  const rest = await readFileTool.execute({ path: 'many.txt', offset: 2001 })
+  assert.match(rest, /^2500\tr2500$/m)
+  assert.doesNotMatch(rest, /只显示/, '读到末尾不再提示续读')
+})
+
+test('read_file 边界：空文件、起始行超末尾、参数写错、目录、二进制都有明确说法', async (t) => {
+  const dir = temp(t)
+  write(dir, 'empty.txt', '')
+  write(dir, 'a.txt', 'one\ntwo\n')
+  write(dir, 'bin.dat', Buffer.from([0x89, 0x50, 0x00, 0x47]))
+  const readFileTool = tool(createTools(dir), 'read_file')
+  assert.equal(await readFileTool.execute({ path: 'empty.txt' }), '(空文件，共 0 行)')
+  assert.match(await readFileTool.execute({ path: 'a.txt', offset: 99 }), /文件共 2 行，起始行 99 超出末尾/)
+  await assert.rejects(() => readFileTool.execute({ path: 'a.txt', offset: 0 }), /offset 必须是正整数/)
+  await assert.rejects(() => readFileTool.execute({ path: 'a.txt', limit: -1 }), /limit 必须是正整数/)
+  await assert.rejects(() => readFileTool.execute({ path: 'a.txt', start_line: 2, end_line: 1 }), /end_line/)
+  await assert.rejects(() => readFileTool.execute({ path: '.' }), /这是目录/)
+  await assert.rejects(() => readFileTool.execute({ path: 'bin.dat' }), /二进制文件/)
+  // CRLF 文件读出来行尾不带 \r
+  write(dir, 'crlf.txt', 'a\r\nb\r\n')
+  assert.equal(await readFileTool.execute({ path: 'crlf.txt' }), '1\ta\n2\tb')
+})
+
+test('凭据文件：read_file 和 grep 都不读 .env/.ssh，.env.example 放行', async (t) => {
+  const dir = temp(t)
+  write(dir, '.env', 'SECRET=needle-value\n')
+  write(dir, '.env.local', 'SECRET=needle-value\n')
+  write(dir, '.env.example', 'SECRET=\n')
+  write(dir, '.ssh/id_ed25519', 'needle-value\n')
+  write(dir, 'app.js', 'const x = 1 // needle-value\n')
+  const tools = createTools(dir)
+  await assert.rejects(() => tool(tools, 'read_file').execute({ path: '.env' }), /凭据类文件/)
+  await assert.rejects(() => tool(tools, 'read_file').execute({ path: '.env.local' }), /凭据类文件/)
+  await assert.rejects(() => tool(tools, 'read_file').execute({ path: '.ssh/id_ed25519' }), /凭据类文件/)
+  assert.match(await tool(tools, 'read_file').execute({ path: '.env.example' }), /SECRET=/)
+  const out = await tool(tools, 'grep').execute({ pattern: 'needle-value' })
+  assert.match(out, /app\.js:1:/, '普通文件照常搜')
+  assert.doesNotMatch(out, /\.env|\.ssh/, '凭据文件不进搜索结果')
+})
+
 test('edit_file：改文件，检查点落在指定目录而不是工作区里', async (t) => {
   const dir = temp(t)
   const backupRoot = join(dir, '..', 'tuforge-backup-' + Date.now())
