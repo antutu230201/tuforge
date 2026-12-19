@@ -349,15 +349,24 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'grep',
-      description: '在工作区搜索代码（正则），返回 文件:行号:内容。找定义、找引用用它。' +
+      description: '在工作区搜索代码（正则），默认返回 文件:行号:内容。找定义、找引用用它。' +
+        'output_mode=files_with_matches 只列有命中的文件路径、=count 只报每个文件命中几行，' +
+        '先摸清范围时用这两种，比把命中行全塞进上下文省得多（借鉴 Claude Code Grep）。' +
         'context_lines>0 时连同命中行上下几行一起返回（上下文行用 文件-行号- 标记），' +
-        '看清一处命中不用再整文件 read_file，省上下文。ignore_case=true 时不分大小写。',
+        '看清一处命中不用再整文件 read_file。ignore_case=true 时不分大小写。' +
+        '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部。',
       parameters: {
         type: 'object',
         properties: {
           pattern: { type: 'string' },
           glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' },
-          context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10' },
+          output_mode: {
+            type: 'string',
+            enum: ['content', 'files_with_matches', 'count'],
+            description: 'content=命中行（默认）；files_with_matches=只列文件路径；count=每文件命中行数'
+          },
+          head_limit: { type: 'number', description: '最多返回几条（content 按命中行数、另两种按文件数），默认 100' },
+          context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10；只对 content 模式有效' },
           ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' }
         },
         required: ['pattern']
@@ -370,14 +379,22 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         } catch (e) {
           throw new Error(`pattern 不是合法正则：${e instanceof Error ? e.message : String(e)}`)
         }
+        const mode = String(args.output_mode ?? 'content')
+        if (!['content', 'files_with_matches', 'count'].includes(mode)) {
+          throw new Error(`output_mode 只能是 content / files_with_matches / count，收到的是 ${mode}`)
+        }
+        const headLimit = positiveLineArg(args.head_limit, 'head_limit') ?? 100
         const globRe = args.glob ? globToRegExp(String(args.glob)) : null
         const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
         const files: string[] = []
         await walk(resolve(workspace), resolve(workspace), files, 2000)
         const out: string[] = []
-        let matchCount = 0
+        // 总数照常数完（walk 已封顶 2000 个文件），截断时能报准总数；
+        // 以前满 100 处就停还不提示，模型会把前 100 处当成全部命中
+        let totalMatches = 0
+        let shownMatches = 0
+        let hitFiles = 0
         for (const f of files) {
-          if (matchCount >= 100) break
           if (isSensitiveRelPath(f)) continue // .env 等凭据文件不进搜索结果，理由同 read_file
           if (globRe && !globRe.test(f.replace(/\\/g, '/'))) continue
           try {
@@ -388,10 +405,20 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
             const matched = new Set<number>()
             lines.forEach((l, i) => { if (pattern.test(l)) matched.add(i) })
             if (!matched.size) continue
+            totalMatches += matched.size
+            hitFiles++
+            if (mode === 'files_with_matches') {
+              if (hitFiles <= headLimit) out.push(f)
+              continue
+            }
+            if (mode === 'count') {
+              if (hitFiles <= headLimit) out.push(`${f}: ${matched.size}`)
+              continue
+            }
             // 要展示的行 = 命中行 ± context；相邻命中上下文重叠时去重，断开处用 -- 分隔（ripgrep 风格）
             const shown = new Set<number>()
-            for (const i of [...matched].slice(0, 100 - matchCount)) {
-              matchCount++
+            for (const i of [...matched].slice(0, Math.max(0, headLimit - shownMatches))) {
+              shownMatches++
               for (let j = Math.max(0, i - context); j <= Math.min(lines.length - 1, i + context); j++) shown.add(j)
             }
             let prev = -2
@@ -402,7 +429,19 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
             }
           } catch { /* 二进制或不可读，跳过 */ }
         }
-        return truncate(out.join('\n') || '(无匹配)')
+        if (!totalMatches) return '(无匹配)'
+        if (mode === 'files_with_matches') {
+          if (hitFiles > headLimit) {
+            out.push(`…[共 ${hitFiles} 个文件有匹配，只显示前 ${headLimit} 个；缩小 pattern、用 glob 限定范围，或调大 head_limit]`)
+          }
+        } else if (mode === 'count') {
+          out.push(hitFiles > headLimit
+            ? `…[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件，只显示前 ${headLimit} 个文件；缩小 pattern、用 glob 限定范围，或调大 head_limit]`
+            : `[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件]`)
+        } else if (totalMatches > shownMatches) {
+          out.push(`…[共 ${totalMatches} 处匹配，只显示前 ${shownMatches} 处；缩小 pattern、用 glob 限定范围，或调大 head_limit]`)
+        }
+        return truncate(out.join('\n'))
       }
     },
     {
