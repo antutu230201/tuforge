@@ -128,6 +128,36 @@ test('grep context_lines：带上下文、重叠去重、断开处分隔；ignor
   await assert.rejects(() => grep.execute({ pattern: '([' }), /不是合法正则/)
 })
 
+test('grep output_mode/head_limit：只列文件、只计数、截断报总数（借鉴 Claude Code Grep）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'src/a.ts', 'needle one\nneedle two\nplain\n')
+  write(dir, 'src/b.ts', 'needle three\n')
+  write(dir, 'src/c.ts', 'nothing here\n')
+  const grep = tool(createTools(dir), 'grep')
+
+  const filesOnly = await grep.execute({ pattern: 'needle', output_mode: 'files_with_matches' })
+  assert.match(filesOnly, /src[\\/]a\.ts/)
+  assert.match(filesOnly, /src[\\/]b\.ts/)
+  assert.doesNotMatch(filesOnly, /c\.ts|needle one/, '只列路径，不带命中行内容')
+
+  const counted = await grep.execute({ pattern: 'needle', output_mode: 'count' })
+  assert.match(counted, /src[\\/]a\.ts: 2/)
+  assert.match(counted, /src[\\/]b\.ts: 1/)
+  assert.match(counted, /共 3 处匹配，分布在 2 个文件/)
+
+  // content 截断必须报总数：以前满 100 处静默停下，模型会把前几处当全部
+  const capped = await grep.execute({ pattern: 'needle', head_limit: 2 })
+  assert.equal(capped.split('needle').length - 1, 2, '只显示 head_limit 处')
+  assert.match(capped, /共 3 处匹配，只显示前 2 处/)
+
+  const cappedFiles = await grep.execute({ pattern: 'needle', output_mode: 'files_with_matches', head_limit: 1 })
+  assert.match(cappedFiles, /共 2 个文件有匹配，只显示前 1 个/)
+
+  assert.equal(await grep.execute({ pattern: 'absent', output_mode: 'count' }), '(无匹配)')
+  await assert.rejects(() => grep.execute({ pattern: 'needle', output_mode: 'lines' }), /output_mode 只能是/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', head_limit: 0 }), /head_limit 必须是正整数/)
+})
+
 test('read_file offset/limit：大文件分页读，默认 2000 行带续读提示，旧写法兼容', async (t) => {
   const dir = temp(t)
   // 3000 行 × 约 400 字符 ≈ 1.2MB：以前 >1MB 直接拒绝，提示分段读却走不通
