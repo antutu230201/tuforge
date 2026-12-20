@@ -222,6 +222,37 @@ export function applyEdit(content: string, oldText: string, newText: string, rep
   return applyEditWithCount(content, oldText, newText, replaceAll).content
 }
 
+export interface MultiEditStep { old_text: string; new_text: string; replace_all?: boolean }
+
+/**
+ * 同一个文件多处修改一次做完（借鉴 Claude Code 的 MultiEdit）：
+ * 先在内存里按顺序全部套一遍，任一处对不上就整体报错、文件一个字不动，
+ * 不会出现改了一半的半成品；一次审批也比逐处 edit_file 省往返和上下文。
+ * 后面的 old_text 按前面改完之后的内容匹配，所以能接力改同一段。
+ */
+export function applyMultiEdit(content: string, edits: unknown): { content: string; places: number } {
+  if (!Array.isArray(edits) || edits.length === 0) {
+    throw new Error('edits 必须是非空数组，每项是 {old_text, new_text}；只改一处用 edit_file')
+  }
+  if (edits.length > 20) throw new Error(`edits 一次最多 20 处，收到 ${edits.length} 处，请拆成两次`)
+  let next = content
+  let places = 0
+  edits.forEach((raw, i) => {
+    const step = raw as Partial<MultiEditStep> | null
+    if (!step || typeof step.old_text !== 'string' || typeof step.new_text !== 'string') {
+      throw new Error(`第 ${i + 1} 处 edits 格式不对：每项都要有字符串 old_text 和 new_text，文件未改动`)
+    }
+    try {
+      const applied = applyEditWithCount(next, step.old_text, step.new_text, step.replace_all === true)
+      next = applied.content
+      places += applied.count
+    } catch (e) {
+      throw new Error(`第 ${i + 1} 处修改失败（共 ${edits.length} 处，文件未改动）：${e instanceof Error ? e.message : String(e)}`)
+    }
+  })
+  return { content: next, places }
+}
+
 export function createTools(workspace: string, options: ToolOptions = {}): Tool[] {
   const checkpointDir = options.checkpointDir ?? join(workspace, '.tuforge-checkpoints')
   return [
@@ -466,6 +497,42 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         await checkpoint(checkpointDir, workspace, abs)
         await writeFile(abs, next, 'utf8')
         return args.replace_all === true ? `已编辑 ${args.path}（共替换 ${count} 处）` : `已编辑 ${args.path}`
+      }
+    },
+    {
+      name: 'multi_edit',
+      description: '同一个文件要改多处时一次改完：edits 按顺序逐处精确替换（规则同 edit_file，' +
+        '每处可单独设 replace_all），全部对得上才写文件，任一处失败则整体不改、不会留下改一半的半成品。' +
+        '后面的 old_text 按前面改完后的内容匹配。只改一处用 edit_file，不同文件分别调用。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          edits: {
+            type: 'array',
+            description: '要做的修改，最多 20 处',
+            items: {
+              type: 'object',
+              properties: {
+                old_text: { type: 'string' },
+                new_text: { type: 'string' },
+                replace_all: { type: 'boolean', description: 'true 则这一处替换全部出现处' }
+              },
+              required: ['old_text', 'new_text']
+            }
+          }
+        },
+        required: ['path', 'edits']
+      },
+      requiresApproval: true,
+      execute: async (args) => {
+        const abs = resolveInWorkspace(workspace, String(args.path))
+        const content = await readFile(abs, 'utf8')
+        const { content: next, places } = applyMultiEdit(content, args.edits)
+        await checkpoint(checkpointDir, workspace, abs)
+        await writeFile(abs, next, 'utf8')
+        const steps = (args.edits as unknown[]).length
+        return `已编辑 ${args.path}（${steps} 处修改，共替换 ${places} 处文本）`
       }
     },
     {
