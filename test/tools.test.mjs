@@ -350,3 +350,45 @@ test('open_preview：只接受本机地址；没接面板时提示不可用', as
   await assert.rejects(preview.execute({ url: 'http://localhost.evil.com/' }), /只能预览本机地址/)
   assert.deepEqual(opened, ['http://127.0.0.1:5173/a?b=1', 'http://localhost:8080'])
 })
+
+test('multi_edit：同一文件多处一次改完，后一处按改完的内容接力，replace_all 单独生效', async (t) => {
+  const dir = temp(t)
+  write(dir, 'app.js', 'const name = "old"\nconsole.log(name)\nconst n = 1\n')
+  const multi = tool(createTools(dir), 'multi_edit')
+  assert.equal(multi.requiresApproval, true, '批量修改同样走审批，一次确认多处')
+  const res = await multi.execute({
+    path: 'app.js',
+    edits: [
+      { old_text: 'name', new_text: 'title', replace_all: true },
+      { old_text: 'const title = "old"', new_text: 'const title = "new"' },
+      { old_text: 'const n = 1', new_text: 'const n = 2' }
+    ]
+  })
+  assert.equal(res, '已编辑 app.js（3 处修改，共替换 4 处文本）')
+  assert.equal(read(dir, 'app.js'), 'const title = "new"\nconsole.log(title)\nconst n = 2\n')
+})
+
+test('multi_edit：任一处对不上整体不改，不留改一半的半成品', async (t) => {
+  const dir = temp(t)
+  const original = 'const a = 1\nconst b = 2\n'
+  write(dir, 'app.js', original)
+  const multi = tool(createTools(dir), 'multi_edit')
+  await assert.rejects(
+    multi.execute({
+      path: 'app.js',
+      edits: [
+        { old_text: 'const a = 1', new_text: 'const a = 10' },
+        { old_text: '不存在的内容', new_text: 'x' }
+      ]
+    }),
+    /第 2 处修改失败.*文件未改动/
+  )
+  assert.equal(read(dir, 'app.js'), original, '第一处也不能落盘')
+  await assert.rejects(multi.execute({ path: 'app.js', edits: [] }), /非空数组/)
+  await assert.rejects(multi.execute({ path: 'app.js', edits: [{ old_text: 'const a = 1' }] }), /格式不对/)
+  await assert.rejects(
+    multi.execute({ path: 'app.js', edits: Array.from({ length: 21 }, () => ({ old_text: 'a', new_text: 'b' })) }),
+    /最多 20 处/
+  )
+  assert.equal(read(dir, 'app.js'), original)
+})

@@ -154,6 +154,8 @@ test('工具行的中文名和重点参数', () => {
   assert.equal(toolLabel('glob'), '查找文件')
   assert.equal(toolDetail('glob', { pattern: 'src/**/*.tsx' }), 'src/**/*.tsx')
   assert.equal(toolLabel('fetch_url'), '抓取网页')
+  assert.equal(toolLabel('multi_edit'), '批量修改文件')
+  assert.equal(toolDetail('multi_edit', { path: 'src/a.ts', edits: [{}, {}] }), 'src/a.ts')
   assert.equal(toolDetail('fetch_url', { url: 'https://example.com/docs' }), 'https://example.com/docs')
 })
 
