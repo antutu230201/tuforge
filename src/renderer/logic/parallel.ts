@@ -6,7 +6,7 @@ export interface ParallelEntry {
   threadId: string
   model: string
   status: string
-  /** 改过的文件（edit_file/write_file 去重） */
+  /** 改过的文件（edit_file/multi_edit/write_file 去重） */
   files: string[]
   /** 工具调用次数 */
   toolCalls: number
@@ -25,7 +25,7 @@ export function parallelEntry(thread: ThreadData): ParallelEntry {
   for (const item of thread.items) {
     if (item.kind === 'tool') {
       toolCalls++
-      if ((item.name === 'edit_file' || item.name === 'write_file') && typeof item.args.path === 'string') files.add(item.args.path)
+      if ((item.name === 'edit_file' || item.name === 'multi_edit' || item.name === 'write_file') && typeof item.args.path === 'string') files.add(item.args.path)
     } else if (item.kind === 'usage') {
       tokens += item.usage.totalTokens
       if (item.seconds !== undefined) seconds = (seconds ?? 0) + item.seconds

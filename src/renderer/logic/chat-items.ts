@@ -239,6 +239,7 @@ const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   read_file: 'tool.readFile',
   grep: 'tool.grep',
   edit_file: 'tool.editFile',
+  multi_edit: 'tool.multiEdit',
   write_file: 'tool.writeFile',
   git_status: 'tool.gitStatus',
   git_diff: 'tool.gitDiff',
@@ -259,6 +260,7 @@ export const toolLabel = (name: string, lang: Language = 'zh'): string =>
 export function toolDetail(name: string, args: Record<string, unknown>, lang: Language = 'zh'): string {
   switch (name) {
     case 'edit_file':
+    case 'multi_edit':
     case 'write_file':
     case 'read_file':
       return String(args.path ?? '')
