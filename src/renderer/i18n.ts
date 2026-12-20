@@ -172,6 +172,8 @@ const STRINGS = {
   'tool.readFile': { zh: '读取文件', en: 'Read file' },
   'tool.grep': { zh: '搜索', en: 'Search' },
   'tool.editFile': { zh: '修改文件', en: 'Edit file' },
+  'tool.multiEdit': { zh: '批量修改文件', en: 'Edit file (multiple changes)' },
+  'chat.multiEditCount': { zh: '（{count} 处修改，一次确认）', en: '({count} changes, one confirmation)' },
   'tool.writeFile': { zh: '写入文件', en: 'Write file' },
   'tool.gitStatus': { zh: '查看 Git 状态', en: 'Check Git status' },
   'tool.gitDiff': { zh: '查看改动', en: 'View changes' },
