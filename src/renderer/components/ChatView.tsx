@@ -155,6 +155,22 @@ function ApprovalDetail({ name, args }: { name: string; args: Record<string, unk
       </div>
     )
   }
+  if (name === 'multi_edit') {
+    const edits = Array.isArray(args.edits) ? args.edits as Array<Record<string, unknown>> : []
+    // 审批卡只预览前 60 行 diff，剩下的报数，避免 20 处修改把卡片撑满屏
+    const rows: Array<{ sign: string; line: string; cls: string }> = []
+    for (const step of edits) {
+      for (const line of text(step.old_text ?? '').split('\n')) rows.push({ sign: '-', line, cls: 'diff-del' })
+      for (const line of text(step.new_text ?? '').split('\n')) rows.push({ sign: '+', line, cls: 'diff-add' })
+    }
+    return (
+      <div className="approval-diff">
+        <div className="approval-file">{text(args.path)}<span className="approval-muted">{t('chat.multiEditCount', { count: edits.length })}</span></div>
+        {rows.slice(0, 60).map((row, i) => <div key={i} className={`diff-line ${row.cls}`}><span className="diff-sign">{row.sign}</span><span className="diff-text">{row.line || ' '}</span></div>)}
+        {rows.length > 60 && <div className="approval-more">{t('chat.moreLines', { count: rows.length - 60 })}</div>}
+      </div>
+    )
+  }
   if (name === 'write_file') {
     const content = text(args.content ?? '')
     const lines = content.split('\n')
