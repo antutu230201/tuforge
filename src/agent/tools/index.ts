@@ -253,6 +253,40 @@ export function applyMultiEdit(content: string, edits: unknown): { content: stri
   return { content: next, places }
 }
 
+/**
+ * grep 多行匹配（借鉴 Claude Code Grep 的 multiline，ripgrep -U）：
+ * 默认逐行搜，跨行的函数签名、链式调用、JSX 属性搜不到，模型只能退回去整文件读。
+ * multiline 时在整篇文本上匹配（pattern 里用 \n 或 [\s\S] 跨行，. 仍不跨行，和 ripgrep 一致），
+ * 返回被命中覆盖到的行号集合（0 起），后面的上下文/计数/截断逻辑照常按行走。
+ */
+export function multilineMatchedLines(text: string, pattern: RegExp): Set<number> {
+  const normalized = text.replace(/\r\n/g, '\n') // CRLF 文件里 pattern 写 \n 也能对上，行号不变
+  const lineStarts = [0]
+  for (let i = 0; i < normalized.length; i++) if (normalized[i] === '\n') lineStarts.push(i + 1)
+  const lineOf = (offset: number): number => {
+    let lo = 0
+    let hi = lineStarts.length - 1
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      if (lineStarts[mid] <= offset) lo = mid
+      else hi = mid - 1
+    }
+    return lo
+  }
+  const matched = new Set<number>()
+  pattern.lastIndex = 0 // 同一个正则跨文件复用，上个文件的进度不能带过来
+  let match: RegExpExecArray | null
+  let guard = 0
+  while ((match = pattern.exec(normalized)) !== null && guard++ < 5000) {
+    const startLine = lineOf(match.index)
+    // 命中末尾落在下一行行首时（pattern 以 \n 结尾），那一行本身没被覆盖，不算命中
+    const endLine = lineOf(Math.max(match.index, match.index + match[0].length - 1))
+    for (let i = startLine; i <= endLine; i++) matched.add(i)
+    if (match[0].length === 0) pattern.lastIndex++ // 空匹配防死循环
+  }
+  return matched
+}
+
 export function createTools(workspace: string, options: ToolOptions = {}): Tool[] {
   const checkpointDir = options.checkpointDir ?? join(workspace, '.tuforge-checkpoints')
   return [
@@ -385,6 +419,8 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         '先摸清范围时用这两种，比把命中行全塞进上下文省得多（借鉴 Claude Code Grep）。' +
         'context_lines>0 时连同命中行上下几行一起返回（上下文行用 文件-行号- 标记），' +
         '看清一处命中不用再整文件 read_file。ignore_case=true 时不分大小写。' +
+        'multiline=true 时允许 pattern 跨行匹配（用 \\n 或 [\\s\\S] 跨行，如跨行的函数签名、链式调用），' +
+        '默认逐行搜、跨行内容搜不到。' +
         '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部。',
       parameters: {
         type: 'object',
@@ -398,7 +434,8 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           },
           head_limit: { type: 'number', description: '最多返回几条（content 按命中行数、另两种按文件数），默认 100' },
           context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10；只对 content 模式有效' },
-          ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' }
+          ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' },
+          multiline: { type: 'boolean', description: 'true 则 pattern 可跨行匹配（\\n 或 [\\s\\S]），默认逐行' }
         },
         required: ['pattern']
       },
@@ -406,7 +443,8 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       execute: async (args) => {
         let pattern: RegExp
         try {
-          pattern = new RegExp(String(args.pattern), args.ignore_case ? 'i' : '')
+          const flags = (args.ignore_case ? 'i' : '') + (args.multiline ? 'g' : '')
+          pattern = new RegExp(String(args.pattern), flags)
         } catch (e) {
           throw new Error(`pattern 不是合法正则：${e instanceof Error ? e.message : String(e)}`)
         }
@@ -432,9 +470,12 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
             // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
             const buf = await readFile(join(workspace, f))
             if (buf.includes(0)) continue
-            const lines = buf.toString('utf8').split('\n')
-            const matched = new Set<number>()
-            lines.forEach((l, i) => { if (pattern.test(l)) matched.add(i) })
+            const text = buf.toString('utf8')
+            const lines = text.split('\n')
+            const matched = args.multiline
+              ? multilineMatchedLines(text, pattern)
+              : new Set<number>()
+            if (!args.multiline) lines.forEach((l, i) => { if (pattern.test(l)) matched.add(i) })
             if (!matched.size) continue
             totalMatches += matched.size
             hitFiles++
