@@ -392,3 +392,22 @@ test('multi_edit：任一处对不上整体不改，不留改一半的半成品'
   )
   assert.equal(read(dir, 'app.js'), original)
 })
+
+test('grep multiline：跨行匹配函数签名，默认逐行搜不到；CRLF 也能对上', async (t) => {
+  const dir = temp(t)
+  write(dir, 'a.ts', 'export function load(\n  id: string,\n  opts: Options\n) {\n  return id\n}\n')
+  write(dir, 'b.ts', 'export function save(\r\n  id: string\r\n) {}\r\n')
+  const grep = tool(createTools(dir), 'grep')
+  const pattern = 'function \\w+\\(\\n\\s+id: string'
+  assert.equal(await grep.execute({ pattern }), '(无匹配)', '默认逐行搜，跨行内容搜不到')
+  const out = await grep.execute({ pattern, multiline: true })
+  assert.match(out, /a\.ts:1: export function load\(/, '命中覆盖的第一行')
+  assert.match(out, /a\.ts:2: id: string,/, '命中覆盖的第二行也列出')
+  assert.match(out, /b\.ts:1: export function save\(/, 'CRLF 文件里 \\n 也能匹配')
+  assert.doesNotMatch(out, /opts: Options/, '没被命中覆盖的行不列')
+  const counted = await grep.execute({ pattern, multiline: true, output_mode: 'count' })
+  assert.match(counted, /共 4 处匹配，分布在 2 个文件/, '计数按被覆盖的行数')
+  // 空匹配 pattern 不能死循环
+  const empty = await grep.execute({ pattern: 'x*', multiline: true, output_mode: 'files_with_matches' })
+  assert.match(empty, /a\.ts/)
+})
