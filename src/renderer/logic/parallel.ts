@@ -25,7 +25,7 @@ export function parallelEntry(thread: ThreadData): ParallelEntry {
   for (const item of thread.items) {
     if (item.kind === 'tool') {
       toolCalls++
-      if ((item.name === 'edit_file' || item.name === 'multi_edit' || item.name === 'write_file') && typeof item.args.path === 'string') files.add(item.args.path)
+      if ((item.name === 'edit_file' || item.name === 'multi_edit' || item.name === 'write_file' || item.name === 'notebook_edit') && typeof item.args.path === 'string') files.add(item.args.path)
     } else if (item.kind === 'usage') {
       tokens += item.usage.totalTokens
       if (item.seconds !== undefined) seconds = (seconds ?? 0) + item.seconds

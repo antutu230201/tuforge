@@ -240,6 +240,7 @@ const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   grep: 'tool.grep',
   edit_file: 'tool.editFile',
   multi_edit: 'tool.multiEdit',
+  notebook_edit: 'tool.notebookEdit',
   write_file: 'tool.writeFile',
   git_status: 'tool.gitStatus',
   git_diff: 'tool.gitDiff',
@@ -264,6 +265,8 @@ export function toolDetail(name: string, args: Record<string, unknown>, lang: La
     case 'write_file':
     case 'read_file':
       return String(args.path ?? '')
+    case 'notebook_edit':
+      return args.cell_number !== undefined ? `${String(args.path ?? '')} · #${String(args.cell_number)}` : String(args.path ?? '')
     case 'run_command':
       return String(args.command ?? '').split('\n')[0]
     case 'grep':
