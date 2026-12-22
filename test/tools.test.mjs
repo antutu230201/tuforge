@@ -411,3 +411,90 @@ test('grep multiline：跨行匹配函数签名，默认逐行搜不到；CRLF �
   const empty = await grep.execute({ pattern: 'x*', multiline: true, output_mode: 'files_with_matches' })
   assert.match(empty, /a\.ts/)
 })
+
+const sampleNotebook = () => JSON.stringify({
+  cells: [
+    { cell_type: 'markdown', id: 'a1', metadata: {}, source: ['# 标题\n', '说明'] },
+    {
+      cell_type: 'code', id: 'b2', metadata: {}, execution_count: 3,
+      source: ['import math\n', 'print(math.pi)'],
+      outputs: [
+        { output_type: 'stream', name: 'stdout', text: ['3.14159\n'] },
+        { output_type: 'display_data', metadata: {}, data: { 'image/png': 'iVBORw0KGgoAAAANSUhEUg' } }
+      ]
+    },
+    {
+      cell_type: 'code', id: 'c3', metadata: {}, execution_count: 4, source: 'raise ValueError("坏了")',
+      outputs: [{ output_type: 'error', ename: 'ValueError', evalue: '坏了', traceback: ['\u001b[0;31mValueError\u001b[0m: 坏了'] }]
+    }
+  ],
+  metadata: { kernelspec: { name: 'python3' } },
+  nbformat: 4, nbformat_minor: 5
+}, null, 1)
+
+test('read_file .ipynb：按单元格渲染，图片输出不塞 base64，offset/limit 数单元格', async (t) => {
+  const dir = temp(t)
+  write(dir, 'demo.ipynb', sampleNotebook())
+  const readFile = tool(createTools(dir), 'read_file')
+  const out = await readFile.execute({ path: 'demo.ipynb' })
+  assert.match(out, /共 3 个单元格/)
+  assert.match(out, /\[单元格 1 · markdown\]\n# 标题\n说明/)
+  assert.match(out, /\[单元格 2 · code\]\nimport math\nprint\(math\.pi\)/)
+  assert.match(out, /\[输出\]\n3\.14159/)
+  assert.match(out, /\[图片输出，未显示\]/)
+  assert.doesNotMatch(out, /iVBORw0KGgo/, 'base64 不能进上下文')
+  assert.match(out, /ValueError: 坏了/)
+  assert.doesNotMatch(out, /\u001b\[/, 'traceback 的颜色码要去掉')
+  const page = await readFile.execute({ path: 'demo.ipynb', offset: 2, limit: 1 })
+  assert.match(page, /显示第 2–2 个/)
+  assert.doesNotMatch(page, /单元格 1/)
+  assert.match(page, /还有 1 个单元格没显示，接着读用 offset=3/)
+  assert.match(await readFile.execute({ path: 'demo.ipynb', offset: 9 }), /起始单元格 9 超出末尾/)
+})
+
+test('notebook_edit：replace 清旧输出保 id，insert/delete 按编号，写回仍是合法 Notebook', async (t) => {
+  const dir = temp(t)
+  write(dir, 'demo.ipynb', sampleNotebook())
+  const edit = tool(createTools(dir), 'notebook_edit')
+  assert.match(await edit.execute({ path: 'demo.ipynb', cell_number: 2, new_source: 'print(42)' }), /已替换第 2 个单元格.*旧输出已清空/)
+  let nb = JSON.parse(read(dir, 'demo.ipynb'))
+  assert.equal(nb.cells[1].id, 'b2', '原单元格 id 保留')
+  assert.deepEqual(nb.cells[1].source, ['print(42)'])
+  assert.deepEqual(nb.cells[1].outputs, [])
+  assert.equal(nb.cells[1].execution_count, null)
+  assert.equal(nb.metadata.kernelspec.name, 'python3', 'kernelspec 不动')
+
+  assert.match(
+    await edit.execute({ path: 'demo.ipynb', edit_mode: 'insert', cell_number: 0, cell_type: 'markdown', new_source: '## 新开头' }),
+    /新单元格编号 1/
+  )
+  nb = JSON.parse(read(dir, 'demo.ipynb'))
+  assert.equal(nb.cells.length, 4)
+  assert.equal(nb.cells[0].cell_type, 'markdown')
+  assert.ok(nb.cells[0].id, 'nbformat 4.5 新单元格要带 id')
+  assert.equal(nb.cells[0].outputs, undefined, 'markdown 单元格没有 outputs')
+
+  assert.match(await edit.execute({ path: 'demo.ipynb', edit_mode: 'delete', cell_number: 4 }), /已删除第 4 个单元格（还剩 3 个）/)
+  assert.equal(JSON.parse(read(dir, 'demo.ipynb')).cells.length, 3)
+})
+
+test('notebook_edit：参数写错报错说清范围且文件不动；edit_file 改 .ipynb 被引导过来', async (t) => {
+  const dir = temp(t)
+  const original = sampleNotebook()
+  write(dir, 'demo.ipynb', original)
+  write(dir, 'a.py', 'x = 1\n')
+  const tools = createTools(dir)
+  const edit = tool(tools, 'notebook_edit')
+  await assert.rejects(edit.execute({ path: 'demo.ipynb', cell_number: 9, new_source: 'x' }), /共 3 个单元格（编号 1–3）/)
+  await assert.rejects(edit.execute({ path: 'demo.ipynb', edit_mode: 'insert', cell_number: 9, new_source: 'x' }), /范围 0–3/)
+  await assert.rejects(edit.execute({ path: 'demo.ipynb', cell_number: 1 }), /必须给 new_source/)
+  await assert.rejects(edit.execute({ path: 'demo.ipynb', edit_mode: 'move', cell_number: 1 }), /edit_mode 只能是/)
+  await assert.rejects(edit.execute({ path: 'a.py', cell_number: 1, new_source: 'x' }), /只改 \.ipynb/)
+  assert.equal(read(dir, 'demo.ipynb'), original, '报错时文件一个字不动')
+  await assert.rejects(
+    tool(tools, 'edit_file').execute({ path: 'demo.ipynb', old_text: '标题', new_text: '新标题' }),
+    /用 notebook_edit/
+  )
+  write(dir, 'broken.ipynb', '{不是 json')
+  await assert.rejects(tool(tools, 'read_file').execute({ path: 'broken.ipynb' }), /不是合法的 Notebook/)
+})
