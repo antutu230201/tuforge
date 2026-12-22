@@ -10,6 +10,7 @@ import { killTree, spawnShell } from '../background'
 import type { BackgroundTasks } from '../background'
 import { fetchUrl } from '../fetch-url'
 import type { FetchUrlOptions } from '../fetch-url'
+import { applyNotebookEdit, isNotebookPath, parseNotebook, renderNotebook, serializeNotebook } from '../notebook'
 
 const MAX_OUTPUT = 30_000 // 单次工具输出上限，防止撑爆上下文
 // 遍历时要跳过的目录：除了构建产物，还要挡住系统目录和回收站。
@@ -347,7 +348,9 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       name: 'read_file',
       description: '读取文件内容（带行号）。改文件前先读。默认一次最多返回 2000 行，' +
         '大文件用 offset（起始行，从 1 数）+ limit（读几行）分页读，返回末尾会提示共多少行、下一页从哪行接着读；' +
-        '也兼容旧写法 start_line/end_line。已知要看哪一段时只读那一段，省上下文。',
+        '也兼容旧写法 start_line/end_line。已知要看哪一段时只读那一段，省上下文。' +
+        '.ipynb 会按单元格渲染（编号+类型+源码+文本输出，图片输出只报类型不塞 base64），' +
+        '这时 offset/limit 数的是单元格；改 Notebook 用 notebook_edit 按编号改，不要改原始 JSON。',
       parameters: {
         type: 'object',
         properties: {
@@ -369,6 +372,20 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         if (info.isDirectory()) throw new Error('这是目录不是文件，用 list_files 或 glob 看里面有什么')
         if (!info.isFile()) throw new Error('这不是普通文件，read_file 读不了')
         if (info.size === 0) return '(空文件，共 0 行)'
+        if (isNotebookPath(String(args.path))) {
+          // Notebook 按单元格渲染：原始 JSON 里输出图片是整段 base64，直接读会撑爆上下文
+          if (info.size > 50 * 1024 * 1024) {
+            throw new Error('这个 Notebook 超过 50MB（多半是输出里存了大量图片），先让用户在 Jupyter 里清掉输出再读')
+          }
+          const nb = parseNotebook(await readFile(abs, 'utf8'), String(args.path))
+          const start = positiveLineArg(args.offset, 'offset') ?? positiveLineArg(args.start_line, 'start_line') ?? 1
+          const limit = positiveLineArg(args.limit, 'limit')
+          const endLine = positiveLineArg(args.end_line, 'end_line')
+          if (endLine !== undefined && endLine < start) {
+            throw new Error(`end_line（${endLine}）比起始单元格（${start}）还小，没有可读的单元格`)
+          }
+          return truncate(renderNotebook(nb, start, limit ?? (endLine !== undefined ? endLine - start + 1 : undefined)))
+        }
         // 二进制先拦：图片/dll 当文本读进来只会污染上下文
         const handle = await open(abs, 'r')
         try {
@@ -531,6 +548,9 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
+        if (isNotebookPath(String(args.path))) {
+          throw new Error('这是 Notebook（.ipynb），不要改原始 JSON（容易改坏结构、还会碰到输出里的 base64），用 notebook_edit 按单元格编号改')
+        }
         const content = await readFile(abs, 'utf8')
         const { content: next, count } = applyEditWithCount(
           content, String(args.old_text), String(args.new_text), args.replace_all === true
@@ -568,12 +588,45 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       requiresApproval: true,
       execute: async (args) => {
         const abs = resolveInWorkspace(workspace, String(args.path))
+        if (isNotebookPath(String(args.path))) {
+          throw new Error('这是 Notebook（.ipynb），不要改原始 JSON（容易改坏结构、还会碰到输出里的 base64），用 notebook_edit 按单元格编号改')
+        }
         const content = await readFile(abs, 'utf8')
         const { content: next, places } = applyMultiEdit(content, args.edits)
         await checkpoint(checkpointDir, workspace, abs)
         await writeFile(abs, next, 'utf8')
         const steps = (args.edits as unknown[]).length
         return `已编辑 ${args.path}（${steps} 处修改，共替换 ${places} 处文本）`
+      }
+    },
+    {
+      name: 'notebook_edit',
+      description: '改 Jupyter Notebook（.ipynb）的单元格（借鉴 Claude Code NotebookEdit）。' +
+        '先用 read_file 看单元格编号：replace 替换第 cell_number 个单元格的全部内容（代码单元格的旧输出会清空），' +
+        'insert 在第 cell_number 个之后插入新单元格（0=插到最前面），delete 删除第 cell_number 个。' +
+        'new_source 是单元格的完整新内容。不要用 edit_file 改 .ipynb 的原始 JSON。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          edit_mode: { type: 'string', enum: ['replace', 'insert', 'delete'], description: '默认 replace' },
+          cell_number: { type: 'number', description: 'read_file 显示的单元格编号（从 1 数）；insert 时表示插在第几个之后，0=最前面' },
+          new_source: { type: 'string', description: '单元格的完整新内容（replace/insert 必填）' },
+          cell_type: { type: 'string', enum: ['code', 'markdown'], description: 'insert 默认 code；replace 不填则保持原类型' }
+        },
+        required: ['path', 'cell_number']
+      },
+      requiresApproval: true,
+      execute: async (args) => {
+        const abs = resolveInWorkspace(workspace, String(args.path))
+        if (!isNotebookPath(String(args.path))) {
+          throw new Error('notebook_edit 只改 .ipynb 文件；普通文件用 edit_file / multi_edit')
+        }
+        const nb = parseNotebook(await readFile(abs, 'utf8'), String(args.path))
+        const result = applyNotebookEdit(nb, args)
+        await checkpoint(checkpointDir, workspace, abs)
+        await writeFile(abs, serializeNotebook(nb), 'utf8')
+        return `${result}（${args.path}）`
       }
     },
     {
