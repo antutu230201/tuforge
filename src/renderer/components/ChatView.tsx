@@ -171,6 +171,18 @@ function ApprovalDetail({ name, args }: { name: string; args: Record<string, unk
       </div>
     )
   }
+  if (name === 'notebook_edit') {
+    const mode = String(args.edit_mode ?? 'replace')
+    const infoKey = mode === 'insert' ? 'chat.notebookInsert' : mode === 'delete' ? 'chat.notebookDelete' : 'chat.notebookReplace'
+    const lines = text(args.new_source ?? '').split('\n')
+    return (
+      <div className="approval-diff">
+        <div className="approval-file">{text(args.path)}<span className="approval-muted">{t(infoKey, { cell: String(args.cell_number ?? '?') })}</span></div>
+        {mode !== 'delete' && lines.slice(0, 12).map((line, i) => <div key={i} className="diff-line diff-add"><span className="diff-sign">+</span><span className="diff-text">{line || ' '}</span></div>)}
+        {mode !== 'delete' && lines.length > 12 && <div className="approval-more">{t('chat.moreLines', { count: lines.length - 12 })}</div>}
+      </div>
+    )
+  }
   if (name === 'write_file') {
     const content = text(args.content ?? '')
     const lines = content.split('\n')
