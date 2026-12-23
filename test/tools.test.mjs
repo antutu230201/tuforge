@@ -158,6 +158,44 @@ test('grep output_mode/head_limit：只列文件、只计数、截断报总数�
   await assert.rejects(() => grep.execute({ pattern: 'needle', head_limit: 0 }), /head_limit 必须是正整数/)
 })
 
+test('grep offset：截断后翻页接着看，不调大 head_limit（借鉴 Claude Code Grep）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'src/a.ts', 'needle one\nneedle two\nplain\n')
+  write(dir, 'src/b.ts', 'needle three\nneedle four\n')
+  const grep = tool(createTools(dir), 'grep')
+
+  // 第一页提示下一页 offset，第二页正好接上、不重不漏
+  const page1 = await grep.execute({ pattern: 'needle', head_limit: 3 })
+  assert.match(page1, /needle one/)
+  assert.match(page1, /needle three/)
+  assert.doesNotMatch(page1, /needle four/)
+  assert.match(page1, /接着看用 offset=3/)
+  const page2 = await grep.execute({ pattern: 'needle', head_limit: 3, offset: 3 })
+  assert.match(page2, /needle four/)
+  assert.doesNotMatch(page2, /needle one|needle three/)
+  assert.match(page2, /显示第 4–4 处，已到末尾/)
+
+  // offset 落在文件中间：被跳过的命中不再作为命中行出现（至多作为下一命中的上下文）
+  const mid = await grep.execute({ pattern: 'needle', head_limit: 1, offset: 1, context_lines: 1 })
+  assert.match(mid, /a\.ts:2: needle two/)
+  assert.doesNotMatch(mid, /a\.ts:1: needle one/)
+
+  // files_with_matches / count 按文件数翻页
+  const filesPage = await grep.execute({ pattern: 'needle', output_mode: 'files_with_matches', head_limit: 1, offset: 1 })
+  assert.match(filesPage, /src[\\/]b\.ts/)
+  assert.doesNotMatch(filesPage, /a\.ts/)
+  assert.match(filesPage, /已到末尾/)
+  const countPage = await grep.execute({ pattern: 'needle', output_mode: 'count', head_limit: 1, offset: 1 })
+  assert.match(countPage, /src[\\/]b\.ts: 2/)
+  assert.doesNotMatch(countPage, /a\.ts/)
+
+  // offset 超出总数明说，不返回空结果冒充无匹配；写错直接报错
+  assert.match(await grep.execute({ pattern: 'needle', offset: 99 }), /offset=99 已超出末尾/)
+  assert.match(await grep.execute({ pattern: 'needle', output_mode: 'count', offset: 99 }), /offset=99 已超出末尾/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', offset: -1 }), /offset 必须是非负整数/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', offset: 1.5 }), /offset 必须是非负整数/)
+})
+
 test('read_file offset/limit：大文件分页读，默认 2000 行带续读提示，旧写法兼容', async (t) => {
   const dir = temp(t)
   // 3000 行 × 约 400 字符 ≈ 1.2MB：以前 >1MB 直接拒绝，提示分段读却走不通
