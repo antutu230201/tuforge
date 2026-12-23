@@ -438,7 +438,9 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         '看清一处命中不用再整文件 read_file。ignore_case=true 时不分大小写。' +
         'multiline=true 时允许 pattern 跨行匹配（用 \\n 或 [\\s\\S] 跨行，如跨行的函数签名、链式调用），' +
         '默认逐行搜、跨行内容搜不到。' +
-        '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部。',
+        '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部；' +
+        '接着看下一页用 offset 跳过已看的条数（content 按命中行数、另两种按文件数，借鉴 Claude Code Grep），' +
+        '不用调大 head_limit 把上下文撑爆。',
       parameters: {
         type: 'object',
         properties: {
@@ -450,6 +452,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
             description: 'content=命中行（默认）；files_with_matches=只列文件路径；count=每文件命中行数'
           },
           head_limit: { type: 'number', description: '最多返回几条（content 按命中行数、另两种按文件数），默认 100' },
+          offset: { type: 'number', description: '跳过前几条再返回（content 按命中行数、另两种按文件数），默认 0；翻页时填上一页末尾提示的 offset' },
           context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10；只对 content 模式有效' },
           ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' },
           multiline: { type: 'boolean', description: 'true 则 pattern 可跨行匹配（\\n 或 [\\s\\S]），默认逐行' }
@@ -470,6 +473,13 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           throw new Error(`output_mode 只能是 content / files_with_matches / count，收到的是 ${mode}`)
         }
         const headLimit = positiveLineArg(args.head_limit, 'head_limit') ?? 100
+        // offset 从 0 数（跳过几条），写错直接报错让模型改，不要静默当 0 返回第一页
+        let offset = 0
+        if (args.offset !== undefined && args.offset !== null) {
+          const n = Number(args.offset)
+          if (!Number.isInteger(n) || n < 0) throw new Error(`offset 必须是非负整数（跳过前几条），收到的是 ${String(args.offset)}`)
+          offset = n
+        }
         const globRe = args.glob ? globToRegExp(String(args.glob)) : null
         const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
         const files: string[] = []
@@ -494,41 +504,70 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
               : new Set<number>()
             if (!args.multiline) lines.forEach((l, i) => { if (pattern.test(l)) matched.add(i) })
             if (!matched.size) continue
+            const seenBefore = totalMatches // 本文件之前已数到的命中数，offset 窗口靠它定位
             totalMatches += matched.size
             hitFiles++
             if (mode === 'files_with_matches') {
-              if (hitFiles <= headLimit) out.push(f)
+              if (hitFiles > offset && hitFiles <= offset + headLimit) out.push(f)
               continue
             }
             if (mode === 'count') {
-              if (hitFiles <= headLimit) out.push(`${f}: ${matched.size}`)
+              if (hitFiles > offset && hitFiles <= offset + headLimit) out.push(`${f}: ${matched.size}`)
               continue
             }
             // 要展示的行 = 命中行 ± context；相邻命中上下文重叠时去重，断开处用 -- 分隔（ripgrep 风格）
+            // offset 跳过的命中不展示、也不带上下文，窗口落在哪个文件就从那个文件中间接着显示
             const shown = new Set<number>()
-            for (const i of [...matched].slice(0, Math.max(0, headLimit - shownMatches))) {
+            const displayed = new Set<number>() // 本页真正展示的命中；被 offset 跳过/截断的命中作上下文出现时不能标成命中行
+            const sortedMatched = [...matched].sort((a, b) => a - b)
+            const startIdx = Math.max(0, offset - seenBefore)
+            for (const i of sortedMatched.slice(startIdx, startIdx + Math.max(0, headLimit - shownMatches))) {
               shownMatches++
+              displayed.add(i)
               for (let j = Math.max(0, i - context); j <= Math.min(lines.length - 1, i + context); j++) shown.add(j)
             }
             let prev = -2
             for (const i of [...shown].sort((a, b) => a - b)) {
               if (context > 0 && prev >= 0 && i > prev + 1) out.push('--')
-              out.push(matched.has(i) ? `${f}:${i + 1}: ${lines[i].trim()}` : `${f}-${i + 1}- ${lines[i].trim()}`)
+              out.push(displayed.has(i) ? `${f}:${i + 1}: ${lines[i].trim()}` : `${f}-${i + 1}- ${lines[i].trim()}`)
               prev = i
             }
           } catch { /* 二进制或不可读，跳过 */ }
         }
         if (!totalMatches) return '(无匹配)'
+        // offset 超出总数时明说，别返回空结果让模型以为没匹配
+        if (mode !== 'content' && offset >= hitFiles) {
+          return `(共 ${hitFiles} 个文件有匹配，offset=${offset} 已超出末尾，没有可显示的文件；把 offset 改到 ${hitFiles} 以内)`
+        }
+        if (mode === 'content' && offset >= totalMatches) {
+          return `(共 ${totalMatches} 处匹配，offset=${offset} 已超出末尾，没有可显示的命中；把 offset 改到 ${totalMatches} 以内)`
+        }
         if (mode === 'files_with_matches') {
-          if (hitFiles > headLimit) {
-            out.push(`…[共 ${hitFiles} 个文件有匹配，只显示前 ${headLimit} 个；缩小 pattern、用 glob 限定范围，或调大 head_limit]`)
+          const shownFiles = Math.min(headLimit, hitFiles - offset)
+          if (offset + shownFiles < hitFiles) {
+            out.push(offset === 0
+              ? `…[共 ${hitFiles} 个文件有匹配，只显示前 ${shownFiles} 个；接着看用 offset=${shownFiles}，或缩小 pattern、用 glob 限定范围]`
+              : `…[共 ${hitFiles} 个文件有匹配，显示第 ${offset + 1}–${offset + shownFiles} 个；接着看用 offset=${offset + shownFiles}]`)
+          } else if (offset > 0) {
+            out.push(`[共 ${hitFiles} 个文件有匹配，显示第 ${offset + 1}–${offset + shownFiles} 个，已到末尾]`)
           }
         } else if (mode === 'count') {
-          out.push(hitFiles > headLimit
-            ? `…[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件，只显示前 ${headLimit} 个文件；缩小 pattern、用 glob 限定范围，或调大 head_limit]`
-            : `[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件]`)
-        } else if (totalMatches > shownMatches) {
-          out.push(`…[共 ${totalMatches} 处匹配，只显示前 ${shownMatches} 处；缩小 pattern、用 glob 限定范围，或调大 head_limit]`)
+          const shownFiles = Math.min(headLimit, hitFiles - offset)
+          if (offset + shownFiles < hitFiles) {
+            out.push(offset === 0
+              ? `…[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件，只显示前 ${shownFiles} 个文件；接着看用 offset=${shownFiles}，或缩小 pattern、用 glob 限定范围]`
+              : `…[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件，显示第 ${offset + 1}–${offset + shownFiles} 个文件；接着看用 offset=${offset + shownFiles}]`)
+          } else {
+            out.push(offset === 0
+              ? `[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件]`
+              : `[共 ${totalMatches} 处匹配，分布在 ${hitFiles} 个文件，显示第 ${offset + 1}–${offset + shownFiles} 个文件，已到末尾]`)
+          }
+        } else if (offset + shownMatches < totalMatches) {
+          out.push(offset === 0
+            ? `…[共 ${totalMatches} 处匹配，只显示前 ${shownMatches} 处；接着看用 offset=${shownMatches}，或缩小 pattern、用 glob 限定范围]`
+            : `…[共 ${totalMatches} 处匹配，显示第 ${offset + 1}–${offset + shownMatches} 处；接着看用 offset=${offset + shownMatches}]`)
+        } else if (offset > 0) {
+          out.push(`[共 ${totalMatches} 处匹配，显示第 ${offset + 1}–${offset + shownMatches} 处，已到末尾]`)
         }
         return truncate(out.join('\n'))
       }
