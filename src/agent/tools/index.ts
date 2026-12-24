@@ -440,11 +440,14 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         '默认逐行搜、跨行内容搜不到。' +
         '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部；' +
         '接着看下一页用 offset 跳过已看的条数（content 按命中行数、另两种按文件数，借鉴 Claude Code Grep），' +
-        '不用调大 head_limit 把上下文撑爆。',
+        '不用调大 head_limit 把上下文撑爆。' +
+        '已知范围时用 path 只搜某个子目录或单个文件（借鉴 Claude Code Grep 的 path），' +
+        '大仓库里避免无关目录先把 2000 个文件的扫描上限吃掉、目标目录反而搜不到。',
       parameters: {
         type: 'object',
         properties: {
           pattern: { type: 'string' },
+          path: { type: 'string', description: '只在这个子目录或文件里搜（工作区相对路径），默认整个工作区' },
           glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' },
           output_mode: {
             type: 'string',
@@ -483,7 +486,23 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         const globRe = args.glob ? globToRegExp(String(args.glob)) : null
         const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
         const files: string[] = []
-        await walk(resolve(workspace), resolve(workspace), files, 2000)
+        if (args.path !== undefined && args.path !== null && String(args.path).trim() !== '') {
+          // path 限定范围（借鉴 Claude Code Grep）：目录只走该目录、文件只搜该文件；
+          // 结果路径仍按工作区相对路径报，模型拿去 read_file 不用再拼前缀。
+          // 路径不存在直接报错，不要静默返回「无匹配」让模型以为搜过了。
+          const target = resolveInWorkspace(workspace, String(args.path))
+          let info
+          try {
+            info = await stat(target)
+          } catch {
+            throw new Error(`path 不存在：${String(args.path)}，请先用 list_files 或 glob 确认路径`)
+          }
+          if (info.isDirectory()) await walk(target, resolve(workspace), files, 2000)
+          else if (info.isFile()) files.push(relative(resolve(workspace), target))
+          else throw new Error(`path 不是普通文件或目录：${String(args.path)}`)
+        } else {
+          await walk(resolve(workspace), resolve(workspace), files, 2000)
+        }
         const out: string[] = []
         // 总数照常数完（walk 已封顶 2000 个文件），截断时能报准总数；
         // 以前满 100 处就停还不提示，模型会把前 100 处当成全部命中
