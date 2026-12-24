@@ -450,6 +450,34 @@ test('grep multiline：跨行匹配函数签名，默认逐行搜不到；CRLF �
   assert.match(empty, /a\.ts/)
 })
 
+test('grep path：只搜指定子目录或单个文件，不存在/越界直接报错（借鉴 Claude Code Grep）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'src/a.ts', 'needle in src')
+  write(dir, 'src/deep/b.ts', 'needle deep')
+  write(dir, 'other/c.ts', 'needle other')
+  write(dir, 'src/.env', 'needle secret')
+  const grep = tool(createTools(dir), 'grep')
+
+  const inSrc = await grep.execute({ pattern: 'needle', path: 'src' })
+  assert.match(inSrc, /src[\\/]a\.ts/)
+  assert.match(inSrc, /src[\\/]deep[\\/]b\.ts/, '子目录递归搜')
+  assert.doesNotMatch(inSrc, /other/, '范围外的文件不出现')
+  assert.doesNotMatch(inSrc, /secret/, 'path 指向目录时凭据文件照样不读')
+
+  const oneFile = await grep.execute({ pattern: 'needle', path: 'other/c.ts' })
+  assert.match(oneFile, /other[\\/]c\.ts:1: needle other/)
+  assert.doesNotMatch(oneFile, /src/)
+
+  // path 与 glob 叠加：glob 仍按工作区相对路径匹配
+  const both = await grep.execute({ pattern: 'needle', path: 'src', glob: 'src/deep/*.ts' })
+  assert.match(both, /deep[\\/]b\.ts/)
+  assert.doesNotMatch(both, /a\.ts/)
+
+  assert.equal(await grep.execute({ pattern: 'needle', path: 'src/.env' }), '(无匹配)', 'path 直接指凭据文件也不读')
+  await assert.rejects(() => grep.execute({ pattern: 'needle', path: 'no-such-dir' }), /path 不存在/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', path: '..' }), /路径越界/)
+})
+
 const sampleNotebook = () => JSON.stringify({
   cells: [
     { cell_type: 'markdown', id: 'a1', metadata: {}, source: ['# 标题\n', '说明'] },
