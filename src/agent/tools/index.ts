@@ -174,6 +174,68 @@ export function globToRegExp(pattern: string): RegExp {
   return new RegExp(pat.includes('/') ? `^${re}$` : `(^|/)${re}$`)
 }
 
+/**
+ * grep 的 type 参数（借鉴 Claude Code Grep / ripgrep --type）：按语言/文件类型限定范围，
+ * 模型不用自己拼 *.ts + *.tsx + *.mts 这种容易漏后缀的 glob。
+ * 值是小写扩展名（不带点）；特殊文件名（Dockerfile 等）单独列在 names 里。
+ * 类型名写错直接报错并列出支持的类型，不要静默返回「无匹配」让模型以为搜过了。
+ */
+const FILE_TYPES: Record<string, { exts: string[]; names?: string[] }> = {
+  ts: { exts: ['ts', 'tsx', 'mts', 'cts'] },
+  js: { exts: ['js', 'jsx', 'mjs', 'cjs'] },
+  py: { exts: ['py', 'pyi'] },
+  rust: { exts: ['rs'] },
+  go: { exts: ['go'] },
+  java: { exts: ['java'] },
+  kotlin: { exts: ['kt', 'kts'] },
+  scala: { exts: ['scala', 'sc'] },
+  c: { exts: ['c', 'h'] },
+  cpp: { exts: ['cpp', 'cxx', 'cc', 'hpp', 'hh', 'hxx'] },
+  cs: { exts: ['cs'] },
+  rb: { exts: ['rb', 'rake', 'gemspec'] },
+  php: { exts: ['php'] },
+  swift: { exts: ['swift'] },
+  lua: { exts: ['lua'] },
+  sh: { exts: ['sh', 'bash', 'zsh'] },
+  html: { exts: ['html', 'htm'] },
+  css: { exts: ['css', 'scss', 'sass', 'less'] },
+  vue: { exts: ['vue'] },
+  json: { exts: ['json', 'jsonc'] },
+  yaml: { exts: ['yaml', 'yml'] },
+  toml: { exts: ['toml'] },
+  md: { exts: ['md', 'markdown'] },
+  sql: { exts: ['sql'] },
+  xml: { exts: ['xml'] },
+  docker: { exts: ['dockerfile'], names: ['dockerfile'] },
+  make: { exts: ['mk'], names: ['makefile', 'gnumakefile'] }
+}
+// 模型常写的别名，归一到上面的类型名
+const FILE_TYPE_ALIASES: Record<string, string> = {
+  typescript: 'ts', javascript: 'js', python: 'py', rs: 'rust', golang: 'go',
+  kt: 'kotlin', 'c++': 'cpp', csharp: 'cs', ruby: 'rb', shell: 'sh', yml: 'yaml', markdown: 'md'
+}
+
+export function fileTypeMatcher(type: string): (relPath: string) => boolean {
+  const key = FILE_TYPE_ALIASES[type.trim().toLowerCase()] ?? type.trim().toLowerCase()
+  const def = FILE_TYPES[key]
+  if (!def) {
+    throw new Error(
+      `type 不认识：${type}。支持的类型有 ${Object.keys(FILE_TYPES).join(' / ')}；` +
+      '不在里面的文件类型请改用 glob 参数，如 glob="*.proto"'
+    )
+  }
+  const exts = new Set(def.exts)
+  const names = new Set(def.names ?? [])
+  return (relPath: string) => {
+    const base = relPath.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? ''
+    if (names.has(base)) return true
+    const dot = base.lastIndexOf('.')
+    // Dockerfile.dev 这类带后缀的特殊文件也算；普通无扩展名文件不算任何类型
+    if (names.size && [...names].some((n) => base.startsWith(`${n}.`))) return true
+    return dot > 0 && exts.has(base.slice(dot + 1))
+  }
+}
+
 async function git(workspace: string, args: string[]): Promise<string> {
   return new Promise((resolvePromise, reject) => {
     execFile('git', args, { cwd: workspace, timeout: 30_000, maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -442,13 +504,16 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         '接着看下一页用 offset 跳过已看的条数（content 按命中行数、另两种按文件数，借鉴 Claude Code Grep），' +
         '不用调大 head_limit 把上下文撑爆。' +
         '已知范围时用 path 只搜某个子目录或单个文件（借鉴 Claude Code Grep 的 path），' +
-        '大仓库里避免无关目录先把 2000 个文件的扫描上限吃掉、目标目录反而搜不到。',
+        '大仓库里避免无关目录先把 2000 个文件的扫描上限吃掉、目标目录反而搜不到。' +
+        '只搜某种语言时用 type（如 ts 含 tsx/mts、py 含 pyi、rust、go、java、cpp、md、yaml，借鉴 Claude Code Grep 的 type），' +
+        '不用自己拼容易漏后缀的 glob；type 可与 path、glob 叠加（同时满足才搜）。',
       parameters: {
         type: 'object',
         properties: {
           pattern: { type: 'string' },
           path: { type: 'string', description: '只在这个子目录或文件里搜（工作区相对路径），默认整个工作区' },
           glob: { type: 'string', description: '只搜匹配的文件，如 *.ts 或 src/**/*.tsx' },
+          type: { type: 'string', description: '只搜这种文件类型，如 ts/py/rust/go/java/cpp/md/yaml（ts 含 tsx、py 含 pyi）；与 glob、path 叠加' },
           output_mode: {
             type: 'string',
             enum: ['content', 'files_with_matches', 'count'],
@@ -484,6 +549,10 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           offset = n
         }
         const globRe = args.glob ? globToRegExp(String(args.glob)) : null
+        // type 写错在扫文件之前就报错，别扫完一圈才发现类型名不对
+        const typeMatch = args.type !== undefined && args.type !== null && String(args.type).trim() !== ''
+          ? fileTypeMatcher(String(args.type))
+          : null
         const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
         const files: string[] = []
         if (args.path !== undefined && args.path !== null && String(args.path).trim() !== '') {
@@ -512,6 +581,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         for (const f of files) {
           if (isSensitiveRelPath(f)) continue // .env 等凭据文件不进搜索结果，理由同 read_file
           if (globRe && !globRe.test(f.replace(/\\/g, '/'))) continue
+          if (typeMatch && !typeMatch(f)) continue
           try {
             // 先看是不是二进制：dll/pak/图片被当文本读进来，正则能命中一堆乱码，既污染上下文又白费时间
             const buf = await readFile(join(workspace, f))
