@@ -478,6 +478,47 @@ test('grep path：只搜指定子目录或单个文件，不存在/越界直接�
   await assert.rejects(() => grep.execute({ pattern: 'needle', path: '..' }), /路径越界/)
 })
 
+test('grep type：按文件类型限定范围，含同语言后缀与别名，写错报错（借鉴 Claude Code Grep）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'a.ts', 'needle ts')
+  write(dir, 'b.tsx', 'needle tsx')
+  write(dir, 'c.mts', 'needle mts')
+  write(dir, 'd.js', 'needle js')
+  write(dir, 'e.py', 'needle py')
+  write(dir, 'f.pyi', 'needle pyi')
+  write(dir, 'Dockerfile', 'needle docker')
+  write(dir, 'Dockerfile.dev', 'needle docker dev')
+  write(dir, 'notes.md', 'needle md')
+  const grep = tool(createTools(dir), 'grep')
+
+  const ts = await grep.execute({ pattern: 'needle', type: 'ts' })
+  assert.match(ts, /a\.ts/)
+  assert.match(ts, /b\.tsx/, 'ts 要含 tsx，不用模型自己拼 glob')
+  assert.match(ts, /c\.mts/)
+  assert.doesNotMatch(ts, /d\.js|e\.py|notes\.md/)
+
+  const py = await grep.execute({ pattern: 'needle', type: 'python' })
+  assert.match(py, /e\.py/)
+  assert.match(py, /f\.pyi/, 'py 要含 pyi；python 是别名也要认')
+  assert.doesNotMatch(py, /a\.ts/)
+
+  const docker = await grep.execute({ pattern: 'needle', type: 'docker' })
+  assert.match(docker, /Dockerfile:/)
+  assert.match(docker, /Dockerfile\.dev/, 'Dockerfile.dev 也算 docker 类型')
+
+  // type 与 glob 叠加：同时满足才搜
+  const both = await grep.execute({ pattern: 'needle', type: 'ts', glob: '*.tsx' })
+  assert.match(both, /b\.tsx/)
+  assert.doesNotMatch(both, /a\.ts/)
+
+  // 大小写不敏感；空字符串当没传
+  assert.match(await grep.execute({ pattern: 'needle', type: 'TS' }), /a\.ts/)
+  assert.match(await grep.execute({ pattern: 'needle', type: '' }), /notes\.md/)
+
+  // 类型名写错直接报错并指路 glob，不能静默返回无匹配
+  await assert.rejects(() => grep.execute({ pattern: 'needle', type: 'proto' }), /type 不认识.*glob/)
+})
+
 const sampleNotebook = () => JSON.stringify({
   cells: [
     { cell_type: 'markdown', id: 'a1', metadata: {}, source: ['# 标题\n', '说明'] },
