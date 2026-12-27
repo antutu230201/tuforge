@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { tempDir, write, read, cleanup } from './helpers.mjs'
-import { createTools, resolveInWorkspace, applyEdit, checkDangerousCommand, globToRegExp } from '../src/agent/tools/index.ts'
+import { createTools, resolveInWorkspace, applyEdit, checkDangerousCommand, globToRegExp, parseGitignore, isGitignored } from '../src/agent/tools/index.ts'
 import { BackgroundTasks } from '../src/agent/background.ts'
 
 const tool = (tools, name) => {
@@ -77,6 +77,44 @@ test('list_files：跳过 node_modules 和检查点目录', async (t) => {
   assert.match(out, /src[\\/]a\.ts/)
   assert.doesNotMatch(out, /node_modules/)
   assert.doesNotMatch(out, /tuforge-checkpoints/)
+})
+
+test('.gitignore：list_files/glob/grep 都尊重根与子目录规则，! 放行，点名文件照常搜', async (t) => {
+  const rules = parseGitignore([
+    '# 注释不算规则', '*.log', '!keep.log', 'build/', '/root-only.txt', 'docs/*.tmp', 'data[0-9].csv'
+  ].join('\n'))
+  assert.equal(isGitignored(rules, 'a/b.log', false), true, '*.log 任意层级')
+  assert.equal(isGitignored(rules, 'keep.log', false), false, '! 放行覆盖先写的规则')
+  assert.equal(isGitignored(rules, 'src/build', true), true, 'build/ 任意层级目录')
+  assert.equal(isGitignored(rules, 'src/build', false), false, 'build/ 不挡同名文件')
+  assert.equal(isGitignored(rules, 'src/build/out.js', false), true, '被忽略目录里的文件也忽略')
+  assert.equal(isGitignored(rules, 'root-only.txt', false), true, '/ 锚定根目录')
+  assert.equal(isGitignored(rules, 'src/root-only.txt', false), false, '锚定规则不匹配子目录同名文件')
+  assert.equal(isGitignored(rules, 'docs/a.tmp', false), true)
+  assert.equal(isGitignored(rules, 'docs/deep/a.tmp', false), false, 'docs/*.tmp 的 * 不跨目录')
+  assert.equal(isGitignored(rules, 'data3.csv', false), true, '字符类 [0-9]')
+
+  const dir = temp(t)
+  write(dir, '.gitignore', '*.log\n!keep.log\nbuild/\n')
+  write(dir, 'src/.gitignore', 'generated/\n')
+  write(dir, 'src/app.ts', 'needle app')
+  write(dir, 'src/debug.log', 'needle log')
+  write(dir, 'keep.log', 'needle keep')
+  write(dir, 'build/out.js', 'needle build')
+  write(dir, 'src/generated/gen.ts', 'needle generated')
+  const tools = createTools(dir)
+  const listed = await tool(tools, 'list_files').execute({})
+  assert.match(listed, /app\.ts/)
+  assert.match(listed, /keep\.log/, '! 放行的文件照常列出')
+  assert.doesNotMatch(listed, /debug\.log|out\.js|gen\.ts/, '被忽略的文件不列')
+  assert.doesNotMatch(await tool(tools, 'glob').execute({ pattern: '**/*.ts' }), /gen\.ts/, 'glob 不返回被忽略文件')
+  const found = await tool(tools, 'grep').execute({ pattern: 'needle' })
+  assert.match(found, /app\.ts:1:/)
+  assert.match(found, /keep\.log:1:/)
+  assert.doesNotMatch(found, /debug\.log|out\.js|gen\.ts/, 'grep 不搜被忽略文件（含子目录 .gitignore）')
+  // 起点在子目录时根规则照样生效；明确指定单个被忽略文件则照常搜
+  assert.doesNotMatch(await tool(tools, 'grep').execute({ pattern: 'needle', path: 'src' }), /debug\.log|gen\.ts/)
+  assert.match(await tool(tools, 'grep').execute({ pattern: 'needle', path: 'build/out.js' }), /out\.js:1:/, '点名文件不受 .gitignore 挡')
 })
 
 test('glob：** 跨目录、* 不跨目录、无斜杠按文件名匹配、{a,b} 二选一', async (t) => {
