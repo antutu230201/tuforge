@@ -128,8 +128,16 @@ export function resolveInWorkspace(workspace: string, target: string): string {
   return abs
 }
 
-async function walk(dir: string, base: string, out: string[], limit: number): Promise<void> {
+async function walk(
+  dir: string, base: string, out: string[], limit: number, inherited?: GitignoreRule[]
+): Promise<void> {
   if (out.length >= limit) return
+  // 起点是子目录时，工作区根到它父目录的 .gitignore 照样生效（规则按相对根的路径判断）；
+  // 起点目录本身不查——模型明确指定要看的目录不该被根目录一条规则整段挡掉。
+  const rules = [
+    ...(inherited ?? await ancestorGitignoreRules(base, dir)),
+    ...await loadGitignore(dir, relative(base, dir).replace(/\\/g, '/'))
+  ]
   let entries: Dirent[]
   try {
     entries = await readdir(dir, { withFileTypes: true })
@@ -138,10 +146,14 @@ async function walk(dir: string, base: string, out: string[], limit: number): Pr
   }
   for (const e of entries) {
     if (out.length >= limit) return
+    const rel = relative(base, join(dir, e.name))
+    const relPosix = rel.replace(/\\/g, '/')
     if (e.isDirectory()) {
-      if (!IGNORED_DIRS.has(e.name)) await walk(join(dir, e.name), base, out, limit)
-    } else {
-      out.push(relative(base, join(dir, e.name)))
+      if (!IGNORED_DIRS.has(e.name) && !isGitignored(rules, relPosix, true)) {
+        await walk(join(dir, e.name), base, out, limit, rules)
+      }
+    } else if (!isGitignored(rules, relPosix, false)) {
+      out.push(rel)
     }
   }
 }
@@ -162,7 +174,18 @@ export function globToRegExp(pattern: string): RegExp {
         if (pat[i + 2] === '/') { re += '(?:[^/]+/)*'; i += 2 } else { re += '.*'; i += 1 }
       } else re += '[^/]*'
     } else if (c === '?') re += '[^/]'
-    else if (c === '{') {
+    else if (c === '[') {
+      // [abc] / [a-z] / [!a] 字符类（glob 与 .gitignore 都支持）；没闭合就按字面 [
+      const end = pat.indexOf(']', i + 2)
+      if (end < 0) re += '\\['
+      else {
+        let inner = pat.slice(i + 1, end)
+        const negate = inner.startsWith('!') || inner.startsWith('^')
+        if (negate) inner = inner.slice(1)
+        re += `[${negate ? '^' : ''}${inner.replace(/\\/g, '\\\\')}]`
+        i = end
+      }
+    } else if (c === '{') {
       const end = pat.indexOf('}', i)
       if (end < 0) re += '\\{'
       else {
@@ -172,6 +195,89 @@ export function globToRegExp(pattern: string): RegExp {
     } else re += c.replace(/[.*+^$()|[\]\\]/g, '\\$&')
   }
   return new RegExp(pat.includes('/') ? `^${re}$` : `(^|/)${re}$`)
+}
+
+/**
+ * .gitignore 规则（借鉴 Claude Code Grep 背后的 ripgrep：搜索和列文件都尊重 .gitignore）。
+ * 以前只跳写死的目录名，项目自己忽略的构建产物、日志、生成代码照样被 list_files/glob/grep
+ * 扫一遍：白占扫描上限、把无关内容塞进上下文，grep 还可能命中生成文件里的旧代码误导模型。
+ * 支持根目录与子目录的 .gitignore、! 放行、目录规则（build/）、锚定规则（/dist、docs/*.tmp）、
+ * 无斜杠按任意层级文件名匹配（*.log）；后写的规则覆盖先写的，子目录规则覆盖根目录规则。
+ * read_file 和 grep 明确指定单个文件时不受影响——点名要看的文件照常能看。
+ */
+export interface GitignoreRule {
+  /** 这份 .gitignore 所在目录（工作区相对路径，根目录为空串） */
+  base: string
+  negate: boolean
+  dirOnly: boolean
+  exact: RegExp
+  under: RegExp
+}
+
+export function parseGitignore(content: string, base = ''): GitignoreRule[] {
+  const rules: GitignoreRule[] = []
+  for (const rawLine of content.split('\n')) {
+    let line = rawLine.replace(/\r$/, '').replace(/\s+$/, '')
+    if (!line || line.startsWith('#')) continue
+    let negate = false
+    if (line.startsWith('\\#') || line.startsWith('\\!')) line = line.slice(1)
+    else if (line.startsWith('!')) { negate = true; line = line.slice(1) }
+    const dirOnly = line.endsWith('/')
+    if (dirOnly) line = line.slice(0, -1)
+    if (!line) continue
+    // 中间带 / 或以 / 开头 = 锚定在 .gitignore 所在目录；否则任意层级同名都算
+    const anchored = line.includes('/')
+    if (line.startsWith('/')) line = line.slice(1)
+    if (!line) continue
+    let source = globToRegExp(line).source
+    if (anchored && !line.includes('/')) source = source.replace('(^|\\/)', '^')
+    source = source.replace(/\$$/, '')
+    rules.push({
+      base, negate, dirOnly,
+      exact: new RegExp(`${source}$`),
+      under: new RegExp(`${source}/.*$`)
+    })
+  }
+  return rules
+}
+
+/** rel 是工作区相对路径（正斜杠）；最后一条命中的规则说了算，! 命中即放行 */
+export function isGitignored(rules: GitignoreRule[], rel: string, isDir: boolean): boolean {
+  let ignored = false
+  for (const rule of rules) {
+    let sub = rel
+    if (rule.base) {
+      if (!rel.startsWith(`${rule.base}/`)) continue
+      sub = rel.slice(rule.base.length + 1)
+    }
+    // 目录规则（build/）不挡同名文件，只挡目录本身和它里面的东西
+    const hit = rule.dirOnly
+      ? (isDir ? rule.exact.test(sub) || rule.under.test(sub) : rule.under.test(sub))
+      : rule.exact.test(sub) || rule.under.test(sub)
+    if (hit) ignored = !rule.negate
+  }
+  return ignored
+}
+
+async function loadGitignore(dirAbs: string, baseRel: string): Promise<GitignoreRule[]> {
+  try {
+    const content = await readFile(join(dirAbs, '.gitignore'), 'utf8')
+    return parseGitignore(content.slice(0, 1024 * 1024), baseRel === '.' ? '' : baseRel)
+  } catch {
+    return [] // 没有 .gitignore 或读不了，按没有规则走
+  }
+}
+
+/** 起点在子目录时，先把根目录到起点父目录的 .gitignore 依次读进来 */
+async function ancestorGitignoreRules(base: string, dir: string): Promise<GitignoreRule[]> {
+  const rel = relative(base, dir).replace(/\\/g, '/')
+  if (!rel || rel === '.') return []
+  const parts = rel.split('/').filter(Boolean)
+  const rules: GitignoreRule[] = []
+  for (let i = 0; i < parts.length; i++) {
+    rules.push(...await loadGitignore(join(base, ...parts.slice(0, i)), parts.slice(0, i).join('/')))
+  }
+  return rules
 }
 
 /**
@@ -366,7 +472,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'list_files',
-      description: '列出工作区文件（递归，自动跳过 node_modules/.git 等）。先用它了解项目结构。',
+      description: '列出工作区文件（递归，自动跳过 node_modules/.git 等，并尊重根目录与子目录的 .gitignore）。先用它了解项目结构。',
       parameters: { type: 'object', properties: { dir: { type: 'string', description: '子目录，默认根目录' } } },
       requiresApproval: false,
       execute: async (args) => {
@@ -378,7 +484,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'glob',
-      description: '按文件名模式找文件，如 src/**/*.tsx、**/*.test.mjs、*.md。只返回匹配的路径（最近改动的排前面），比 list_files 全量列出省上下文；找某类文件时优先用它。',
+      description: '按文件名模式找文件，如 src/**/*.tsx、**/*.test.mjs、*.md。只返回匹配的路径（最近改动的排前面，.gitignore 忽略的文件不返回），比 list_files 全量列出省上下文；找某类文件时优先用它。',
       parameters: {
         type: 'object',
         properties: {
@@ -505,6 +611,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         '不用调大 head_limit 把上下文撑爆。' +
         '已知范围时用 path 只搜某个子目录或单个文件（借鉴 Claude Code Grep 的 path），' +
         '大仓库里避免无关目录先把 2000 个文件的扫描上限吃掉、目标目录反而搜不到。' +
+        '默认尊重 .gitignore（根目录与子目录的规则、! 放行都算），生成文件和日志不进结果；用 path 明确指定单个文件时照常搜那个文件。' +
         '只搜某种语言时用 type（如 ts 含 tsx/mts、py 含 pyi、rust、go、java、cpp、md、yaml，借鉴 Claude Code Grep 的 type），' +
         '不用自己拼容易漏后缀的 glob；type 可与 path、glob 叠加（同时满足才搜）。',
       parameters: {
