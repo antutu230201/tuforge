@@ -117,6 +117,18 @@ function positiveLineArg(value: unknown, name: string): number | undefined {
   return n
 }
 
+/**
+ * grep 的上下文行数参数：给了就必须是非负整数（0=这一侧不要上下文），最多 10 行封顶。
+ * 以前 context_lines 写错（负数/小数/非数字）会静默当 0，模型以为带了上下文、其实没有，
+ * 还会照着缺上下文的结果下结论；现在和 head_limit/offset 一样直接报错让模型改。
+ */
+function contextLinesArg(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 0) throw new Error(`${name} 必须是非负整数（带几行上下文，0=不带），收到的是 ${String(value)}`)
+  return Math.min(10, n)
+}
+
 /** 路径沙箱：所有文件操作必须落在工作区内，防止 agent 读写系统文件 */
 export function resolveInWorkspace(workspace: string, target: string): string {
   const abs = resolve(workspace, target)
@@ -603,7 +615,9 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         'output_mode=files_with_matches 只列有命中的文件路径、=count 只报每个文件命中几行，' +
         '先摸清范围时用这两种，比把命中行全塞进上下文省得多（借鉴 Claude Code Grep）。' +
         'context_lines>0 时连同命中行上下几行一起返回（上下文行用 文件-行号- 标记），' +
-        '看清一处命中不用再整文件 read_file。ignore_case=true 时不分大小写。' +
+        '看清一处命中不用再整文件 read_file。只想要一侧时用 before_context（只带上文）/' +
+        'after_context（只带下文，如看函数签名下面的函数体），借鉴 Claude Code Grep 的 -B/-A；' +
+        '两侧都给了 context_lines 时，before/after 只覆盖自己那一侧。ignore_case=true 时不分大小写。' +
         'multiline=true 时允许 pattern 跨行匹配（用 \\n 或 [\\s\\S] 跨行，如跨行的函数签名、链式调用），' +
         '默认逐行搜、跨行内容搜不到。' +
         '结果超过 head_limit（默认 100）会截断并在末尾报总数，别把截断后的结果当全部；' +
@@ -629,6 +643,8 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           head_limit: { type: 'number', description: '最多返回几条（content 按命中行数、另两种按文件数），默认 100' },
           offset: { type: 'number', description: '跳过前几条再返回（content 按命中行数、另两种按文件数），默认 0；翻页时填上一页末尾提示的 offset' },
           context_lines: { type: 'number', description: '命中行上下各带几行上下文，默认 0，最多 10；只对 content 模式有效' },
+          before_context: { type: 'number', description: '只带命中行上面几行（覆盖 context_lines 的上侧），默认跟随 context_lines，最多 10' },
+          after_context: { type: 'number', description: '只带命中行下面几行（覆盖 context_lines 的下侧），默认跟随 context_lines，最多 10' },
           ignore_case: { type: 'boolean', description: 'true 则不分大小写匹配' },
           multiline: { type: 'boolean', description: 'true 则 pattern 可跨行匹配（\\n 或 [\\s\\S]），默认逐行' }
         },
@@ -660,7 +676,11 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         const typeMatch = args.type !== undefined && args.type !== null && String(args.type).trim() !== ''
           ? fileTypeMatcher(String(args.type))
           : null
-        const context = Math.max(0, Math.min(10, Math.floor(Number(args.context_lines ?? 0)) || 0))
+        // 上下文分两侧（借鉴 Claude Code Grep 的 -B/-A）：context_lines 是两侧的默认值，
+        // before_context/after_context 只覆盖自己那一侧——只看函数体时不用把上文也塞进上下文
+        const contextBoth = contextLinesArg(args.context_lines, 'context_lines') ?? 0
+        const contextBefore = contextLinesArg(args.before_context, 'before_context') ?? contextBoth
+        const contextAfter = contextLinesArg(args.after_context, 'after_context') ?? contextBoth
         const files: string[] = []
         if (args.path !== undefined && args.path !== null && String(args.path).trim() !== '') {
           // path 限定范围（借鉴 Claude Code Grep）：目录只走该目录、文件只搜该文件；
@@ -720,11 +740,11 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
             for (const i of sortedMatched.slice(startIdx, startIdx + Math.max(0, headLimit - shownMatches))) {
               shownMatches++
               displayed.add(i)
-              for (let j = Math.max(0, i - context); j <= Math.min(lines.length - 1, i + context); j++) shown.add(j)
+              for (let j = Math.max(0, i - contextBefore); j <= Math.min(lines.length - 1, i + contextAfter); j++) shown.add(j)
             }
             let prev = -2
             for (const i of [...shown].sort((a, b) => a - b)) {
-              if (context > 0 && prev >= 0 && i > prev + 1) out.push('--')
+              if (contextBefore + contextAfter > 0 && prev >= 0 && i > prev + 1) out.push('--')
               out.push(displayed.has(i) ? `${f}:${i + 1}: ${lines[i].trim()}` : `${f}-${i + 1}- ${lines[i].trim()}`)
               prev = i
             }
