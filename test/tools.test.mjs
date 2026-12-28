@@ -166,6 +166,35 @@ test('grep context_lines：带上下文、重叠去重、断开处分隔；ignor
   await assert.rejects(() => grep.execute({ pattern: '([' }), /不是合法正则/)
 })
 
+test('grep before/after_context：上下文分两侧，只带需要的那一侧（借鉴 Claude Code Grep 的 -B/-A）', async (t) => {
+  const dir = temp(t)
+  write(dir, 'a.ts', ['l1', 'l2', 'function needle() {', 'body1', 'body2', '}', 'l7'].join('\n'))
+  const grep = tool(createTools(dir), 'grep')
+
+  // 只看函数体：带下面 2 行、不带上面
+  const after = await grep.execute({ pattern: 'needle', after_context: 2 })
+  assert.match(after, /a\.ts:3: function needle/)
+  assert.match(after, /a\.ts-4- body1/)
+  assert.match(after, /a\.ts-5- body2/)
+  assert.doesNotMatch(after, /l1|l2/, 'after_context 不带上文')
+  assert.doesNotMatch(after, /a\.ts-6-/, '下文只带 2 行')
+
+  // 只看上文
+  const before = await grep.execute({ pattern: 'needle', before_context: 1 })
+  assert.match(before, /a\.ts-2- l2/)
+  assert.doesNotMatch(before, /body1/, 'before_context 不带下文')
+
+  // context_lines 是两侧默认值，before/after 只覆盖自己那一侧；0 表示这一侧不要
+  const mixed = await grep.execute({ pattern: 'needle', context_lines: 2, before_context: 0 })
+  assert.doesNotMatch(mixed, /l1|l2/, 'before_context=0 覆盖掉 context_lines 的上侧')
+  assert.match(mixed, /a\.ts-5- body2/, '下侧仍按 context_lines 带 2 行')
+
+  // 写错直接报错，不再静默当 0 让模型以为带了上下文
+  await assert.rejects(() => grep.execute({ pattern: 'needle', after_context: -1 }), /after_context 必须是非负整数/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', before_context: 1.5 }), /before_context 必须是非负整数/)
+  await assert.rejects(() => grep.execute({ pattern: 'needle', context_lines: 'x' }), /context_lines 必须是非负整数/)
+})
+
 test('grep output_mode/head_limit：只列文件、只计数、截断报总数（借鉴 Claude Code Grep）', async (t) => {
   const dir = temp(t)
   write(dir, 'src/a.ts', 'needle one\nneedle two\nplain\n')
