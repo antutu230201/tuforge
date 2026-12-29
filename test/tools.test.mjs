@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { tempDir, write, read, cleanup } from './helpers.mjs'
+import { tempDir, write, read, cleanup, initRepo, commitAll, gitOut } from './helpers.mjs'
 import { createTools, resolveInWorkspace, applyEdit, checkDangerousCommand, globToRegExp, parseGitignore, isGitignored } from '../src/agent/tools/index.ts'
 import { BackgroundTasks } from '../src/agent/background.ts'
 
@@ -671,4 +671,31 @@ test('notebook_edit：参数写错报错说清范围且文件不动；edit_file 
   )
   write(dir, 'broken.ipynb', '{不是 json')
   await assert.rejects(tool(tools, 'read_file').execute({ path: 'broken.ipynb' }), /不是合法的 Notebook/)
+})
+
+test('git_diff：staged 看已暂存、stat 只报行数、空结果说清去哪看、path 不能越界', async (t) => {
+  const dir = temp(t)
+  initRepo(dir)
+  write(dir, 'a.txt', '第一行\n')
+  write(dir, 'b.txt', '乙\n')
+  commitAll(dir, '初始')
+  const diff = tool(createTools(dir), 'git_diff')
+  assert.match(await diff.execute({}), /没有未暂存的改动.*staged=true.*git_status/, '干净时明说空结果不代表没改动')
+  // 改 a 并暂存、改 b 不暂存：默认只看到 b，staged 只看到 a
+  write(dir, 'a.txt', '第一行改了\n')
+  gitOut(dir, ['add', 'a.txt'])
+  write(dir, 'b.txt', '乙改了\n')
+  const unstaged = await diff.execute({})
+  assert.match(unstaged, /b\.txt/)
+  assert.doesNotMatch(unstaged, /a\.txt/, '已暂存的改动不混进未暂存 diff')
+  const staged = await diff.execute({ staged: true })
+  assert.match(staged, /a\.txt/)
+  assert.match(staged, /第一行改了/)
+  assert.doesNotMatch(staged, /b\.txt/)
+  const stat = await diff.execute({ staged: true, stat: true })
+  assert.match(stat, /a\.txt \| 2 \+-/)
+  assert.doesNotMatch(stat, /第一行改了/, 'stat 不给完整 diff，省上下文')
+  assert.match(await diff.execute({ path: 'b.txt' }), /乙改了/, 'path 只看单个文件')
+  assert.match(await diff.execute({ staged: true, path: 'b.txt' }), /没有已暂存的改动/)
+  await assert.rejects(diff.execute({ path: '../outside.txt' }), /路径越界/, 'path 不能看到工作区外的 diff')
 })
