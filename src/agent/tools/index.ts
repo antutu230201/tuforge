@@ -915,11 +915,38 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
     },
     {
       name: 'git_diff',
-      description: '查看未提交的改动 diff。汇报改了什么、检查改动用它。',
-      parameters: { type: 'object', properties: { path: { type: 'string', description: '只看某文件' } } },
+      description: '查看未提交的改动 diff。汇报改了什么、检查改动用它。' +
+        '默认看未暂存的改动；已经 git add 过的改动默认看不到，要设 staged=true 才看已暂存的（提交前复核用这个）。' +
+        '改动很多时先设 stat=true 只看每个文件改了多少行（省上下文），再用 path 只看某个文件的完整 diff。' +
+        '没被 git 跟踪的新文件不在 diff 里，空结果不代表没改动，先用 git_status 确认。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '只看某文件或子目录（工作区相对路径）' },
+          staged: { type: 'boolean', description: 'true 则看已暂存（git add 过）的改动，默认看未暂存的' },
+          stat: { type: 'boolean', description: 'true 则只报每个文件增删多少行，不给完整 diff' }
+        }
+      },
       requiresApproval: false,
-      execute: async (args) =>
-        git(workspace, args.path ? ['diff', '--', String(args.path)] : ['diff'])
+      execute: async (args) => {
+        const staged = args.staged === true
+        const gitArgs = ['diff']
+        if (staged) gitArgs.push('--cached')
+        if (args.stat === true) gitArgs.push('--stat')
+        if (args.path !== undefined && args.path !== null && String(args.path).trim() !== '') {
+          // path 先过沙箱再转成工作区相对路径：以前原样传给 git，../ 能看到工作区外的 diff
+          const rel = relative(resolve(workspace), resolveInWorkspace(workspace, String(args.path)))
+          if (rel) gitArgs.push('--', rel)
+        }
+        const out = await git(workspace, gitArgs)
+        // git() 把空输出换成「(无改动)」；这里换成能指导下一步的说法
+        if (out.trim() === '(无改动)') {
+          return staged
+            ? '(没有已暂存的改动；未暂存的改动用 staged=false 看，没被 git 跟踪的新文件用 git_status 看)'
+            : '(没有未暂存的改动；已 git add 的改动用 staged=true 看，没被 git 跟踪的新文件用 git_status 看)'
+        }
+        return truncate(out)
+      }
     },
     {
       name: 'run_command',
