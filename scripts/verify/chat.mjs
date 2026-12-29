@@ -295,7 +295,7 @@ export default async function chat() {
       await setPermission(page, 'auto')
       await press(page, 'Control+Shift+M')
       await page.locator('.model-menu').waitFor({ state: 'visible' })
-      assert.equal(await page.locator('.model-menu [role="menuitemradio"]').count(), 7, '七个服务商预设')
+      assert.equal(await page.locator('.model-menu [role="menuitemradio"]').count(), 9, '九个服务商预设')
       assert.equal(await page.locator('.model-menu [role="radio"]').count(), 4, '四档推理强度')
       assert.equal(await page.locator('[data-testid="model-input"]').isDisabled(), true, '离线演示不需要填模型')
       await shot(page, 'chat-10-模型选择器')
