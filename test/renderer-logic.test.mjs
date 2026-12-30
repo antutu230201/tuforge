@@ -149,6 +149,7 @@ test('工具行的中文名和重点参数', () => {
   assert.equal(toolLabel('某个 MCP 工具'), '某个 MCP 工具', '不认识的工具原样显示名字')
   assert.equal(toolDetail('edit_file', { path: 'src/a.ts', old_text: 'x' }), 'src/a.ts')
   assert.equal(toolDetail('run_command', { command: 'npm test\n&& echo done' }), 'npm test', '多行命令只显示第一行')
+  assert.equal(toolDetail('run_command', { command: 'npm test', workdir: 'packages/cost-mcp' }), 'packages/cost-mcp · npm test', '子目录跑的命令带上目录')
   assert.equal(toolDetail('read_output', { task_id: 3, wait_ms: 500 }), '任务 3')
   assert.equal(toolDetail('list_files', {}), '')
   assert.equal(toolLabel('glob'), '查找文件')

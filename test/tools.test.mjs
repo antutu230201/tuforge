@@ -444,6 +444,33 @@ test('run_command：没有后台管理器时 background 模式明确报错', asy
   await assert.rejects(run.execute({ command: 'echo hi', background: true }), /不支持后台任务/)
 })
 
+test('run_command：workdir 在子目录里执行（前台+后台），写错明确报错', async (t) => {
+  const dir = temp(t)
+  write(dir, join('packages', 'sub', 'marker.txt'), 'sub-marker')
+  write(dir, 'marker.txt', 'root-marker')
+  const background = new BackgroundTasks()
+  t.after(() => background.stopAll())
+  const tools = createTools(dir, { background })
+  const run = tool(tools, 'run_command')
+  // 前台：相对路径按 workdir 解析，读到的是子目录那份
+  const out = await run.execute({ command: 'node -e "console.log(require(\'fs\').readFileSync(\'marker.txt\',\'utf8\'))"', workdir: join('packages', 'sub') })
+  assert.equal(out.trim(), 'sub-marker')
+  // 不给 workdir 还是根目录，行为不变
+  const root = await run.execute({ command: 'node -e "console.log(require(\'fs\').readFileSync(\'marker.txt\',\'utf8\'))"' })
+  assert.equal(root.trim(), 'root-marker')
+  // 后台：同样在子目录启动，返回里写清工作目录
+  const started = await run.execute({ command: 'node -e "console.log(require(\'fs\').readFileSync(\'marker.txt\',\'utf8\')); setTimeout(() => {}, 60000)"', workdir: join('packages', 'sub'), background: true })
+  assert.match(started, /工作目录/)
+  const id = Number(/任务 (\d+)/.exec(started)[1])
+  assert.match(await tool(tools, 'read_output').execute({ task_id: id, wait_ms: 3000 }), /sub-marker/)
+  await tool(tools, 'stop_task').execute({ task_id: id })
+  // 写错：不存在、是文件、越界，都在启动前拦下并说清怎么改
+  await assert.rejects(run.execute({ command: 'echo hi', workdir: 'no-such-dir' }), /workdir 不存在/)
+  await assert.rejects(run.execute({ command: 'echo hi', workdir: 'marker.txt' }), /workdir 不是目录/)
+  await assert.rejects(run.execute({ command: 'echo hi', workdir: '..' }), /路径越界/)
+  await assert.rejects(run.execute({ command: 'echo hi', workdir: 'no-such-dir', background: true }), /workdir 不存在/)
+})
+
 test('open_preview：只接受本机地址；没接面板时提示不可用', async (t) => {
   const dir = temp(t)
   assert.equal(await tool(createTools(dir), 'open_preview').execute({ url: 'http://localhost:3000' }), '当前环境没有内置浏览器面板')
