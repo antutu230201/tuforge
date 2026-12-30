@@ -267,8 +267,11 @@ export function toolDetail(name: string, args: Record<string, unknown>, lang: La
       return String(args.path ?? '')
     case 'notebook_edit':
       return args.cell_number !== undefined ? `${String(args.path ?? '')} · #${String(args.cell_number)}` : String(args.path ?? '')
-    case 'run_command':
-      return String(args.command ?? '').split('\n')[0]
+    case 'run_command': {
+      const first = String(args.command ?? '').split('\n')[0]
+      // 在子目录跑的命令把目录带上：只看命令本身分不清是在哪个子包里跑的测试
+      return args.workdir ? `${String(args.workdir)} · ${first}` : first
+    }
     case 'grep':
     case 'glob':
       return String(args.pattern ?? '')
