@@ -195,7 +195,9 @@ function ApprovalDetail({ name, args }: { name: string; args: Record<string, unk
     )
   }
   if (name === 'run_command') {
-    return <pre className="approval-cmd">{text(args.command)}</pre>
+    // 审批时把工作目录一起给用户看：同一条命令在根目录和子包里跑，影响范围不一样
+    const where = args.workdir ? `${text(args.workdir)} $ ` : ''
+    return <pre className="approval-cmd">{where}{text(args.command)}</pre>
   }
   return <pre className="approval-args">{JSON.stringify(args, null, 2).slice(0, 1200)}</pre>
 }
