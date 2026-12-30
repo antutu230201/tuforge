@@ -953,11 +953,14 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       description:
         '在工作区执行命令（如跑测试、构建）。有超时、输出截断和危险命令拦截' +
         '（rm -rf /、curl|sh、git 强推、读 .env/.ssh 等即使自动批准也直接拒绝）。' +
+        '在子包/子目录里跑命令（如 monorepo 的 packages/xxx）用 workdir 指定工作目录，不要拼 cd 子目录 && ...，' +
+        '拼 cd 时相对路径和报错里的位置都容易对不上。' +
         '开发服务器、watch 这类不会自己退出的命令必须设 background=true，在后台启动后用 read_output 读输出。',
       parameters: {
         type: 'object',
         properties: {
           command: { type: 'string' },
+          workdir: { type: 'string', description: '在哪个目录里执行（工作区相对路径，默认工作区根目录），如 packages/cost-mcp' },
           timeout_ms: { type: 'number' },
           background: { type: 'boolean', description: 'true 则后台启动并立即返回任务号' }
         },
@@ -971,10 +974,19 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         if (danger) {
           throw new Error(`危险命令已拦截：${danger}。请改用更安全的写法；确需执行请让用户在终端手动运行。`)
         }
+        // workdir 先过沙箱再验存在：写错目录时明确报错让模型改，
+        // 不要让 shell 在不存在的目录里启动失败、报一句看不懂的 spawn 错误
+        const workdirArg = args.workdir === undefined || args.workdir === null ? '' : String(args.workdir).trim()
+        const cwd = workdirArg ? resolveInWorkspace(workspace, workdirArg) : resolve(workspace)
+        if (workdirArg) {
+          const info = await stat(cwd).catch(() => null)
+          if (!info) throw new Error(`workdir 不存在：${workdirArg}。先用 list_files/glob 确认子目录名，或去掉 workdir 在工作区根目录执行。`)
+          if (!info.isDirectory()) throw new Error(`workdir 不是目录：${workdirArg}。workdir 要填目录（如 packages/cost-mcp），不是文件。`)
+        }
         if (args.background) {
           if (!options.background) throw new Error('当前环境不支持后台任务，请去掉 background 参数')
-          const task = options.background.start(command, workspace)
-          return `已在后台启动（任务 ${task.id}）：${command}\n用 read_output 读取输出，用 stop_task 结束它。`
+          const task = options.background.start(command, cwd)
+          return `已在后台启动（任务 ${task.id}）${workdirArg ? `，工作目录 ${workdirArg}` : ''}：${command}\n用 read_output 读取输出，用 stop_task 结束它。`
         }
         const timeout = Math.min(Number(args.timeout_ms ?? 60_000), 300_000)
         return new Promise((resolvePromise, reject) => {
@@ -983,7 +995,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
           // POSIX 下 killTree 的 process.kill(-pid) 会失败、只能杀掉 shell 本身，
           // 它启动的 node 等子进程变孤儿还占着输出管道，回调要等子进程自己跑完才触发。
           // spawnShell 在 POSIX 下 detached 成独立进程组，整组能一起结束。
-          const child = spawnShell(command, { cwd: workspace, stdio: ['ignore', 'pipe', 'pipe'] })
+          const child = spawnShell(command, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
           const MAX_BUFFER = 10 * 1024 * 1024
           let stdout = ''
           let stderr = ''
