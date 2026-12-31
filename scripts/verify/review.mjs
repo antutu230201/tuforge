@@ -18,6 +18,7 @@ export default async function review() {
     const file = (name) => page.locator('[data-testid="review-file"]', { hasText: name })
     const scope = async (name) => {
       await click(page, page.locator(`[data-testid="review-scope-${name}"]`))
+      await page.locator('.review-busy').waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
       await page.locator('.review-busy').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {})
     }
     /** 放弃类操作会先弹确认 */
@@ -28,9 +29,14 @@ export default async function review() {
       await gone(page, '.dialog-mask')
     }
     const open = async () => {
-      await press(page, 'Control+Shift+G')
-      await panel.waitFor({ state: 'visible' })
+      // Ctrl+Shift+G 是开关：面板已经开着时再按会把它关掉。先看在不在，不在才按
+      if (!(await panel.count())) {
+        await press(page, 'Control+Shift+G')
+        await panel.waitFor({ state: 'visible', timeout: 15_000 })
+      }
       await click(page, page.locator('[data-testid="review-refresh"]'))
+      // 刷新是异步的：先给"忙碌"标记一点出现的时间，再等它消失，不然会读到旧列表
+      await page.locator('.review-busy').waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
       await page.locator('.review-busy').waitFor({ state: 'detached', timeout: 20_000 }).catch(() => {})
     }
     // git 在 Windows 上可能把换行写成 CRLF：比较内容时先统一成 LF
