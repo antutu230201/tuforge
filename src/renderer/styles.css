@@ -538,7 +538,10 @@ code { font-family: var(--mono); font-size: .9em; background: var(--bg-sunken); 
 .composer-hint span { display: inline-flex; align-items: center; gap: 4px; }
 .composer-menu { left: 0; right: 0; max-width: none; }
 .composer-menu-files .menu-item { font-family: var(--mono); }
-.model-menu { width: 320px; max-width: calc(100vw - 32px); }
+.model-menu { width: 360px; max-width: calc(100vw - 32px); }
+/* 服务商名优先完整显示，长模型名（如魔搭的 deepseek-ai/…）截断而不是把名字挤没 */
+.model-menu .menu-text { flex: 0 0 auto; }
+.model-menu .menu-hint { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* ───────────────────────── 右侧面板 ───────────────────────── */
 .panel-resizer { flex: 0 0 5px; margin-left: -2px; cursor: col-resize; background: transparent; position: relative; z-index: 5; }

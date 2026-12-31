@@ -18,6 +18,8 @@ export const PRESET_OPTIONS: PresetOption[] = [
   { id: 'xfyun', labelKey: 'preset.xfyun', baseUrl: 'https://maas-api.cn-huabei-1.xf-yun.com/v2', model: 'spark-x2.6' },
   { id: 'tokenrhythm', labelKey: 'preset.tokenrhythm', baseUrl: 'https://tokenrhythm.studio/v1', model: 'xing4.1-preview' },
   { id: 'opencode-go', labelKey: 'preset.opencodeGo', baseUrl: 'https://opencode.ai/zen/go/v1', model: 'deepseek-v4.1-flash' },
+  { id: 'modelscope', labelKey: 'preset.modelscope', baseUrl: 'https://api-inference.modelscope.cn/v1', model: 'deepseek-ai/DeepSeek-V4.1-Flash-1214' },
+  { id: 'antdigital', labelKey: 'preset.antdigital', baseUrl: 'https://maas-api.antdigital.com/v1', model: 'deepseek-v4.1-flash-1214' },
   { id: MOCK_PRESET, labelKey: 'preset.mock', baseUrl: '', model: MOCK_PRESET },
   { id: 'custom', labelKey: 'preset.custom', baseUrl: '', model: '' }
 ]
