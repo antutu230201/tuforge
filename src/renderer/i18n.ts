@@ -181,6 +181,7 @@ const STRINGS = {
   'tool.writeFile': { zh: '写入文件', en: 'Write file' },
   'tool.gitStatus': { zh: '查看 Git 状态', en: 'Check Git status' },
   'tool.gitDiff': { zh: '查看改动', en: 'View changes' },
+  'tool.gitLog': { zh: '查看提交历史', en: 'View commit history' },
   'tool.runCommand': { zh: '运行命令', en: 'Run command' },
   'tool.readOutput': { zh: '读取后台输出', en: 'Read background output' },
   'tool.stopTask': { zh: '停止后台任务', en: 'Stop background task' },
