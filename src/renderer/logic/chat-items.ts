@@ -244,6 +244,7 @@ const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   write_file: 'tool.writeFile',
   git_status: 'tool.gitStatus',
   git_diff: 'tool.gitDiff',
+  git_log: 'tool.gitLog',
   run_command: 'tool.runCommand',
   read_output: 'tool.readOutput',
   stop_task: 'tool.stopTask',
