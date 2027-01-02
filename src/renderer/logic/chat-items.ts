@@ -245,6 +245,7 @@ const TOOL_LABEL_KEYS: Record<string, StringKey> = {
   git_status: 'tool.gitStatus',
   git_diff: 'tool.gitDiff',
   git_log: 'tool.gitLog',
+  git_show: 'tool.gitShow',
   run_command: 'tool.runCommand',
   read_output: 'tool.readOutput',
   stop_task: 'tool.stopTask',
@@ -278,6 +279,11 @@ export function toolDetail(name: string, args: Record<string, unknown>, lang: La
       return String(args.pattern ?? '')
     case 'list_files':
       return args.dir ? String(args.dir) : ''
+    case 'git_show': {
+      // 默认看 HEAD 也要写出来，不然工具行看不出看的是哪次提交
+      const ref = args.ref ? String(args.ref) : 'HEAD'
+      return args.path ? `${ref} · ${String(args.path)}` : ref
+    }
     case 'read_output':
     case 'stop_task':
       return args.task_id !== undefined ? t(lang, 'tool.taskId', { id: String(args.task_id) }) : ''
