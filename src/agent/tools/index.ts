@@ -363,6 +363,39 @@ async function git(workspace: string, args: string[]): Promise<string> {
   })
 }
 
+/**
+ * git_show 的 ref 校验：只接受提交哈希、HEAD（可带 ~1/^2）、分支/标签名。
+ * ref 是模型拼的，原样传给 git 的话，以 - 开头会被当选项（如 --output 写文件），
+ * 带冒号的 HEAD:.env 能直接把某个文件在该提交里的内容读出来，绕过凭据拦截；
+ * 格式不对直接报错让模型改，不要把原始参数透传给 git。
+ */
+export function gitShowRef(value: unknown): string {
+  if (value === undefined || value === null || String(value).trim() === '') return 'HEAD'
+  const ref = String(value).trim()
+  const suffix = '([~^]\\d*)*'
+  const ok = new RegExp(`^([0-9a-fA-F]{4,40}|HEAD${suffix}|[A-Za-z0-9][A-Za-z0-9._/-]*${suffix})$`).test(ref) &&
+    !ref.includes('..') && !ref.includes('//') && !ref.endsWith('/') && !ref.endsWith('.') &&
+    !ref.split('/').some((part) => part.startsWith('.') || part.endsWith('.lock'))
+  if (!ok) {
+    throw new Error(
+      `ref 格式不对：${ref}。ref 只能填提交哈希（先用 git_log 看）、HEAD、HEAD~1 这类相对引用，或分支/标签名；` +
+      '不要带 git 选项，也不要写 HEAD:文件 这种形式，看单个文件用 path 参数'
+    )
+  }
+  return ref
+}
+
+/**
+ * git_show 整次提交的 diff 里排除凭据类文件（理由同 read_file：不能把密钥读进上下文）。
+ * 代价是 .env.example 这类模板在整次提交视图里也不显示，点名用 path 看它时不受影响。
+ */
+const GIT_SHOW_EXCLUDES = [
+  ':(exclude).env', ':(exclude)**/.env', ':(exclude).env.*', ':(exclude)**/.env.*',
+  ':(exclude).ssh/**', ':(exclude)**/.ssh/**', ':(exclude).aws/**', ':(exclude)**/.aws/**',
+  ':(exclude).gnupg/**', ':(exclude)**/.gnupg/**',
+  ...['id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa'].flatMap((n) => [`:(exclude)${n}`, `:(exclude)**/${n}`])
+]
+
 async function checkpoint(dir: string, workspace: string, abs: string): Promise<void> {
   try {
     const rel = relative(resolve(workspace), abs)
@@ -953,7 +986,7 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
       description: '查看最近的提交历史（短哈希、日期、标题，一行一条）。' +
         '了解项目最近改了什么、某个文件是谁在什么时候改的用它，不用走 run_command 的审批。' +
         'limit 控制条数（默认 20、最多 100），path 只看某个文件或子目录的提交。' +
-        '只给标题不给完整 diff，要看某次提交改了什么再用 run_command 跑 git show <哈希>。',
+        '只给标题不给完整 diff，要看某次提交改了什么用 git_show 传这里的哈希。',
       parameters: {
         type: 'object',
         properties: {
@@ -991,6 +1024,62 @@ export function createTools(workspace: string, options: ToolOptions = {}): Tool[
         }
         if (out.trim() === '(无改动)') {
           return `(没有符合条件的提交${gitArgs.includes('--') ? '：这个路径还没有被提交过，可能是新文件，用 git_status 确认' : ''})`
+        }
+        return truncate(out)
+      }
+    },
+    {
+      name: 'git_show',
+      description: '查看某一次提交改了什么（提交说明 + 完整 diff，只读不用审批）。' +
+        '先用 git_log 拿到哈希，再用它看那次提交的细节，不要走 run_command 跑 git show。' +
+        'ref 默认 HEAD，也可填哈希、HEAD~1、分支/标签名；改动很多时先设 stat=true 只看每个文件改了多少行，' +
+        '再用 path 只看某个文件在那次提交里的 diff。凭据类文件（.env/.ssh 等）不显示。',
+      parameters: {
+        type: 'object',
+        properties: {
+          ref: { type: 'string', description: '提交哈希、HEAD、HEAD~1 或分支/标签名，默认 HEAD' },
+          path: { type: 'string', description: '只看这个文件或子目录在该提交里的改动（工作区相对路径）' },
+          stat: { type: 'boolean', description: 'true 则只报每个文件增删多少行，不给完整 diff' }
+        }
+      },
+      requiresApproval: false,
+      execute: async (args) => {
+        const ref = gitShowRef(args.ref)
+        // --no-ext-diff/--no-textconv：只读工具不能顺带执行仓库配置里的外部 diff/文本转换命令
+        const gitArgs = ['show', '--no-ext-diff', '--no-textconv']
+        if (args.stat === true) gitArgs.push('--stat')
+        gitArgs.push(ref, '--')
+        let rel = ''
+        if (args.path !== undefined && args.path !== null && String(args.path).trim() !== '') {
+          // path 先过沙箱再转相对路径（同 git_diff/git_log）；凭据文件点名也不给看
+          rel = relative(resolve(workspace), resolveInWorkspace(workspace, String(args.path)))
+          if (rel && isSensitiveRelPath(rel)) {
+            throw new Error('这是凭据类文件（.env / .ssh / .aws 等），不读进上下文；模板文件 .env.example 可以看')
+          }
+          gitArgs.push(rel || '.')
+        } else {
+          gitArgs.push('.')
+        }
+        // 整次提交/目录视图排除凭据文件；点名看 .env.example 这类模板时别把目标也排掉
+        const base = rel.replace(/\\/g, '/').split('/').pop()?.toLowerCase() ?? ''
+        if (!/^\.env\.(example|sample|template)$/.test(base)) gitArgs.push(...GIT_SHOW_EXCLUDES)
+        let out: string
+        try {
+          out = await git(workspace, gitArgs)
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e)
+          if (/not a git repository/i.test(msg)) {
+            throw new Error('当前工作区不是 git 仓库，没有提交可看；先用 list_files 了解项目结构')
+          }
+          if (/unknown revision|ambiguous argument|bad revision|invalid object name/i.test(msg)) {
+            throw new Error(`找不到这个提交：${ref}。先用 git_log 看最近提交的哈希，或确认分支/标签名没写错；仓库还没有提交时 HEAD 也不存在`)
+          }
+          throw e
+        }
+        // 指定了 path 却没 diff：明说这个路径在该提交里没改动，别让模型对着提交说明猜
+        const hasDiff = out.includes('diff --git') || (args.stat === true && /\|/.test(out))
+        if (rel && !hasDiff) {
+          return `${truncate(out)}\n(这个提交里 ${String(args.path)} 没有改动；想看它最近哪次被改过用 git_log 的 path 参数)`
         }
         return truncate(out)
       }
