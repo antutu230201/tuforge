@@ -158,6 +158,9 @@ test('工具行的中文名和重点参数', () => {
   assert.equal(toolLabel('multi_edit'), '批量修改文件')
   assert.equal(toolDetail('multi_edit', { path: 'src/a.ts', edits: [{}, {}] }), 'src/a.ts')
   assert.equal(toolDetail('fetch_url', { url: 'https://example.com/docs' }), 'https://example.com/docs')
+  assert.equal(toolLabel('git_show'), '查看某次提交')
+  assert.equal(toolDetail('git_show', {}), 'HEAD', '不填 ref 时工具行也写清看的是 HEAD')
+  assert.equal(toolDetail('git_show', { ref: 'abc1234', path: 'src/a.ts' }), 'abc1234 · src/a.ts')
 })
 
 // ───────────── 线程路由 ─────────────
